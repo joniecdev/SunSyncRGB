@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text;
 
 namespace SunSyncRGB.Shared.Ipc;
@@ -102,7 +103,21 @@ public sealed class BoundedLineReader
 
             EnsureFreeSpace();
 
-            var read = await _stream.ReadAsync(_buffer.AsMemory(_end, _buffer.Length - _end), cancellationToken).ConfigureAwait(false);
+            int read;
+            try
+            {
+                read = await _stream.ReadAsync(_buffer.AsMemory(_end, _buffer.Length - _end), cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException ex) when (
+                ex.InnerException is SocketException socketException &&
+                socketException.SocketErrorCode == SocketError.ConnectionReset)
+            {
+                // A reset ends the connection, but must not turn a partial frame into a request.
+                _start = _end;
+                _eof = true;
+                continue;
+            }
+
             if (read == 0)
             {
                 _eof = true;
