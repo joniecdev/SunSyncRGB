@@ -1,0 +1,11 @@
+bin/
+obj/
+publish/
+dist/
+installer/Output/
+TestResults/
+.vs/
+.idea/
+*.user
+*.suo
+SHA256SUMS.txt
