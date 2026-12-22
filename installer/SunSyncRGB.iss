@@ -34,11 +34,18 @@ RestartApplications=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
 [Files]
 Source: "..\publish\Service\{#AppExeService}"; DestDir: "{app}\Service"; Flags: ignoreversion
 Source: "..\publish\Tray\{#AppExeTray}"; DestDir: "{app}\Tray"; Flags: ignoreversion
 Source: "..\scripts\service-setup.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Tray\{#AppExeTray}"; WorkingDir: "{app}\Tray"; Comment: "Launch {#AppName} system tray icon"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Tray\{#AppExeTray}"; WorkingDir: "{app}\Tray"; Comment: "Launch {#AppName} system tray icon"; Tasks: desktopicon
 
 [InstallDelete]
 ; Clean out any leftover DLLs from older non-single-file versions during upgrade

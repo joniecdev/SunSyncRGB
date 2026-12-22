@@ -90,9 +90,21 @@ if (-not [string]::IsNullOrWhiteSpace($ProfilesDir)) {
 }
 & (Join-Path $TargetScriptsDir "service-setup.ps1") @setupArgs
 
-Write-Host "[5/5] Registering tray autostart and launching SunSyncRGB.Tray.exe..." -ForegroundColor Cyan
+Write-Host "[5/5] Registering tray autostart, Start Menu shortcut, and launching SunSyncRGB.Tray.exe..." -ForegroundColor Cyan
 $quotedTrayBin = "`"$TargetTrayExe`""
 Set-ItemProperty -Path $RunRegistryPath -Name $RunRegistryValueName -Value $quotedTrayBin -Type String
+
+$commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
+if (-not [string]::IsNullOrWhiteSpace($commonProgramsDir) -and (Test-Path -LiteralPath $commonProgramsDir)) {
+    $startMenuShortcut = Join-Path $commonProgramsDir "SunSyncRGB.lnk"
+    $wshShell = New-Object -ComObject WScript.Shell
+    $shortcut = $wshShell.CreateShortcut($startMenuShortcut)
+    $shortcut.TargetPath = $TargetTrayExe
+    $shortcut.WorkingDirectory = $TargetTrayDir
+    $shortcut.Description = "Launch SunSyncRGB system tray icon"
+    $shortcut.IconLocation = "$TargetTrayExe,0"
+    $shortcut.Save()
+}
 
 $explorerProc = Get-Process -Name "explorer" -ErrorAction SilentlyContinue
 if ($null -ne $explorerProc) {

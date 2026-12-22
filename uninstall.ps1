@@ -37,11 +37,20 @@ else {
     }
 }
 
-Write-Host "[2/3] Removing tray autostart entry..." -ForegroundColor Cyan
+Write-Host "[2/3] Removing tray autostart entry and shortcuts..." -ForegroundColor Cyan
 if (Test-Path -LiteralPath $RunRegistryPath) {
     $prop = Get-ItemProperty -LiteralPath $RunRegistryPath -Name $RunRegistryValueName -ErrorAction SilentlyContinue
     if ($null -ne $prop) {
         Remove-ItemProperty -LiteralPath $RunRegistryPath -Name $RunRegistryValueName -Force
+    }
+}
+
+foreach ($folder in @([Environment]::GetFolderPath("CommonPrograms"), [Environment]::GetFolderPath("CommonDesktopDirectory"))) {
+    if (-not [string]::IsNullOrWhiteSpace($folder)) {
+        $lnkPath = Join-Path $folder "SunSyncRGB.lnk"
+        if (Test-Path -LiteralPath $lnkPath -PathType Leaf) {
+            Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
