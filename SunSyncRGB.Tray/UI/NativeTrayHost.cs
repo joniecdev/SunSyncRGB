@@ -61,11 +61,11 @@ public sealed class NativeTrayHost : IDisposable
     {
         Win32Native.EnableNativeDarkLightMenus();
 
-        _iconSize = Win32Native.GetTrayIconPixelSize();
-        _lightTaskbar = IsSystemUsingLightTaskbar();
         _taskbarCreatedMsg = Win32Native.RegisterWindowMessageW("TaskbarCreated");
 
         CreateHiddenWindow();
+        _iconSize = Win32Native.GetTrayIconPixelSize(_hwnd);
+        _lightTaskbar = IsSystemUsingLightTaskbar();
         AddOrUpdateTrayIcon(add: true);
 
         // Start background live event subscription to SunSyncRGBEvents
@@ -103,17 +103,21 @@ public sealed class NativeTrayHost : IDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to register Win32 tray window class.");
         }
 
-        // Top-level invisible window (NOT HWND_MESSAGE) so it receives broadcast messages like TaskbarCreated
-        // and WM_SETTINGCHANGE (theme changes) directly from Windows Explorer.
+        _ = Win32Native.GetCursorPos(out var initialPos);
+
+        // Top-level invisible WS_POPUP tool window (NOT HWND_MESSAGE, and non-zero 16x16 bounds):
+        // - Top-level so it receives Explorer broadcasts like TaskbarCreated and WM_SETTINGCHANGE.
+        // - Non-empty 16x16 rectangle so MonitorFromWindow / GetDpiForWindow resolves the real monitor DPI
+        //   (an empty 0x0 dwStyle=0 rect falls back to 96 DPI and renders TrackPopupMenuEx undersized on 150%+ 4K displays).
         _hwnd = Win32Native.CreateWindowExW(
-            dwExStyle: 0,
+            dwExStyle: Win32Native.WS_EX_TOOLWINDOW,
             lpClassName: WindowClassName,
             lpWindowName: "SunSyncRGB Tray",
-            dwStyle: 0,
-            x: 0,
-            y: 0,
-            nWidth: 0,
-            nHeight: 0,
+            dwStyle: Win32Native.WS_POPUP,
+            x: initialPos.X,
+            y: initialPos.Y,
+            nWidth: 16,
+            nHeight: 16,
             hWndParent: IntPtr.Zero,
             hMenu: IntPtr.Zero,
             hInstance: _hInstance,
@@ -154,8 +158,32 @@ public sealed class NativeTrayHost : IDisposable
                 return IntPtr.Zero;
             }
 
-            case Win32Native.WM_SETTINGCHANGE:
             case Win32Native.WM_DPICHANGED:
+            {
+                if (lParam != IntPtr.Zero)
+                {
+                    var suggested = Marshal.PtrToStructure<Win32Native.RECT>(lParam);
+                    var width = Math.Max(16, suggested.Right - suggested.Left);
+                    var height = Math.Max(16, suggested.Bottom - suggested.Top);
+                    _ = Win32Native.SetWindowPos(
+                        hWnd,
+                        IntPtr.Zero,
+                        suggested.Left,
+                        suggested.Top,
+                        width,
+                        height,
+                        Win32Native.SWP_NOZORDER | Win32Native.SWP_NOACTIVATE);
+                }
+
+                Win32Native.RefreshNativeMenuTheme();
+                if (RefreshVisualMetrics())
+                {
+                    AddOrUpdateTrayIcon(add: !_iconAdded);
+                }
+                return IntPtr.Zero;
+            }
+
+            case Win32Native.WM_SETTINGCHANGE:
             case Win32Native.WM_DISPLAYCHANGE:
             {
                 Win32Native.RefreshNativeMenuTheme();
@@ -267,24 +295,44 @@ public sealed class NativeTrayHost : IDisposable
 
     private void ShowNativeContextMenu(StatusDto? status)
     {
-        var hRootMenu = Win32Native.CreatePopupMenu();
-        if (hRootMenu == IntPtr.Zero)
+        if (!Win32Native.GetCursorPos(out var cursor))
         {
             return;
         }
 
-        var actions = new Dictionary<uint, Action>();
-        uint nextCommandId = 1000;
+        // Move the invisible owner window onto the exact monitor where the tray icon was clicked
+        // BEFORE CreatePopupMenu / TrackPopupMenuEx so GetDpiForWindow(_hwnd) matches that monitor's DPI
+        // (e.g. 144 DPI at 150% scaling on 4K, even in mixed-DPI multi-monitor setups).
+        _ = Win32Native.SetWindowPos(
+            _hwnd,
+            IntPtr.Zero,
+            cursor.X,
+            cursor.Y,
+            16,
+            16,
+            Win32Native.SWP_NOZORDER | Win32Native.SWP_NOACTIVATE);
 
-        uint RegisterAction(Action action)
-        {
-            var id = nextCommandId++;
-            actions[id] = action;
-            return id;
-        }
+        var prevDpiContext = Win32Native.SetThreadDpiAwarenessContext(Win32Native.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        var hRootMenu = IntPtr.Zero;
 
         try
         {
+            hRootMenu = Win32Native.CreatePopupMenu();
+            if (hRootMenu == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var actions = new Dictionary<uint, Action>();
+            uint nextCommandId = 1000;
+
+            uint RegisterAction(Action action)
+            {
+                var id = nextCommandId++;
+                actions[id] = action;
+                return id;
+            }
+
             var isOnline = status is not null;
 
             // 1. "Active profile" submenu
@@ -344,11 +392,6 @@ public sealed class NativeTrayHost : IDisposable
             var openProfilesId = RegisterAction(OpenProfilesFolderSafely);
             _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_STRING, (UIntPtr)openProfilesId, "Open profiles folder");
 
-            if (!Win32Native.GetCursorPos(out var cursor))
-            {
-                return;
-            }
-
             // Required by MSDN TrackPopupMenuEx docs so clicking outside dismisses the popup cleanly.
             _ = Win32Native.SetForegroundWindow(_hwnd);
             Win32Native.RefreshNativeMenuTheme();
@@ -370,8 +413,16 @@ public sealed class NativeTrayHost : IDisposable
         }
         finally
         {
-            // Destroying the root HMENU automatically destroys all attached MF_POPUP submenus.
-            _ = Win32Native.DestroyMenu(hRootMenu);
+            if (hRootMenu != IntPtr.Zero)
+            {
+                // Destroying the root HMENU automatically destroys all attached MF_POPUP submenus.
+                _ = Win32Native.DestroyMenu(hRootMenu);
+            }
+
+            if (prevDpiContext != IntPtr.Zero)
+            {
+                _ = Win32Native.SetThreadDpiAwarenessContext(prevDpiContext);
+            }
         }
     }
 
@@ -609,7 +660,7 @@ public sealed class NativeTrayHost : IDisposable
 
     private bool RefreshVisualMetrics()
     {
-        var newSize = Win32Native.GetTrayIconPixelSize();
+        var newSize = Win32Native.GetTrayIconPixelSize(_hwnd);
         var newLight = IsSystemUsingLightTaskbar();
         if (newSize != _iconSize || newLight != _lightTaskbar)
         {

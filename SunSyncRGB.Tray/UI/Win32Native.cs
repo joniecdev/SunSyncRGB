@@ -36,16 +36,23 @@ internal static class Win32Native
     public const uint MF_POPUP = 0x00000010;
     public const uint MF_SEPARATOR = 0x00000800;
 
+    // Window styles & positioning flags
+    public const uint WS_POPUP = 0x80000000;
+    public const uint WS_EX_TOOLWINDOW = 0x00000080;
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
+
     // TrackPopupMenuEx flags
     public const uint TPM_RIGHTBUTTON = 0x0002;
     public const uint TPM_NONOTIFY = 0x0080;
     public const uint TPM_RETURNCMD = 0x0100;
 
-    // System metrics / GDI constants
+    // System metrics / GDI / DPI constants
     public const int SM_CXSMICON = 49;
     public const uint BI_BITFIELDS = 3;
     public const uint DIB_RGB_COLORS = 0;
     public const uint LCS_sRGB = 0x73524742;
+    public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
 
     // uxtheme PreferredAppMode
     public const int PreferredAppModeAllowDark = 1;
@@ -55,6 +62,15 @@ internal static class Win32Native
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -252,6 +268,22 @@ internal static class Win32Native
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int X,
+        int Y,
+        int cx,
+        int cy,
+        uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
 
@@ -260,6 +292,9 @@ internal static class Win32Native
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr hwnd);
 
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern IntPtr CreateDIBSection(
@@ -281,6 +316,18 @@ internal static class Win32Native
 
     [DllImport("uxtheme.dll", EntryPoint = "#136")]
     private static extern void FlushMenuThemes();
+
+    public static void EnablePerMonitorV2DpiAwareness()
+    {
+        try
+        {
+            _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        catch
+        {
+            // Manifest fallback handles DPI awareness if API is unavailable.
+        }
+    }
 
     /// <summary>
     /// Enables native Windows 10 (1903+) / Windows 11 automatic Dark &amp; Light mode for Win32 popup menus.
@@ -320,11 +367,21 @@ internal static class Win32Native
         }
     }
 
-    public static int GetTrayIconPixelSize()
+    public static int GetTrayIconPixelSize(IntPtr hwnd = default)
     {
         try
         {
-            var dpi = GetDpiForSystem();
+            uint dpi = 0;
+            if (hwnd != IntPtr.Zero)
+            {
+                dpi = GetDpiForWindow(hwnd);
+            }
+
+            if (dpi < 96)
+            {
+                dpi = GetDpiForSystem();
+            }
+
             if (dpi >= 96)
             {
                 var dpiSize = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
