@@ -141,7 +141,7 @@ public static class TrayIconRasterizer
 
             case TrayVisualState.AutoDark:
                 // ☾ Clean, bold crescent moon
-                return IsInsideCrescent(nx, ny, shiftX: 0.0, shiftY: 0.0) ? p.SoftPrimary : default;
+                return IsInsideCrescent(nx, ny, shiftX: 0.0, shiftY: 0.0) ? p.Primary : default;
 
             case TrayVisualState.AutoForcedNight:
             {
@@ -224,7 +224,6 @@ public static class TrayIconRasterizer
 
     private readonly record struct Palette(
         RgbaColor Primary,
-        RgbaColor SoftPrimary,
         RgbaColor MutedRing,
         RgbaColor OfflineRing,
         RgbaColor ManualAccent,
@@ -234,7 +233,6 @@ public static class TrayIconRasterizer
         // High-contrast light monochrome icons for Windows 11 Dark taskbar
         public static Palette ForDarkTaskbar { get; } = new(
             Primary: new RgbaColor(243, 244, 246),         // #F3F4F6
-            SoftPrimary: new RgbaColor(203, 213, 225),     // #CBD5E1
             MutedRing: new RgbaColor(148, 163, 184),       // #94A3B8
             OfflineRing: new RgbaColor(100, 116, 139),     // #64748B
             ManualAccent: new RgbaColor(245, 158, 11),     // #F59E0B
@@ -244,7 +242,6 @@ public static class TrayIconRasterizer
         // High-contrast dark charcoal icons for Windows 11 Light taskbar
         public static Palette ForLightTaskbar { get; } = new(
             Primary: new RgbaColor(31, 41, 55),            // #1F2937
-            SoftPrimary: new RgbaColor(51, 65, 85),        // #334155
             MutedRing: new RgbaColor(100, 116, 139),       // #64748B
             OfflineRing: new RgbaColor(148, 163, 184),     // #94A3B8
             ManualAccent: new RgbaColor(217, 119, 6),      // #D97706
