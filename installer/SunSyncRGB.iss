@@ -3,7 +3,7 @@
 #endif
 
 #define AppName "SunSyncRGB"
-#define AppPublisher "SunSyncRGB Contributors"
+#define AppPublisher "SunSyncRGB"
 #define AppExeTray "SunSyncRGB.Tray.exe"
 #define AppExeService "SunSyncRGB.Service.exe"
 #define ServiceName "SunSyncRGBService"
