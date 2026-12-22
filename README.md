@@ -63,6 +63,8 @@
 1. Download `SunSyncRGB-Setup-*.exe` from the [Releases](../../releases) page.
 2. Run the installer. It will detect your OpenRGB profiles folder automatically or let you pick one.
 
+To update an existing installation, simply run the newer installer — your configuration and state are preserved.
+
 ### From Source
 
 With the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) installed, open PowerShell as Administrator in the repository folder and run:
