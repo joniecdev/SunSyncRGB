@@ -65,8 +65,10 @@ jobs:
           } else {
             $version = "1.0.0"
           }
+          $isPrerelease = ($version -match '-').ToString().ToLowerInvariant()
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Building SunSyncRGB version $version"
+          "prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building SunSyncRGB version $version (prerelease=$isPrerelease)"
 
       - name: Publish Service (win-x64 single-file)
         run: >
@@ -127,6 +129,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
+          prerelease: ${{ steps.ver.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: |
             installer/Output/SunSyncRGB-Setup-*.exe
