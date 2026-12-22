@@ -6,15 +6,17 @@ namespace SunSyncRGB.Shared.Profiles;
 public sealed record AutoThemeDefinition(
     string Name,
     string LightProfile,
-    string MidProfile,
+    string? MidProfile,
     string DarkProfile)
 {
+    public bool HasMidProfile => MidProfile is not null;
+
     public string GetProfileForTier(AmbientTier tier) => tier switch
     {
         AmbientTier.Light => LightProfile,
-        AmbientTier.Mid => MidProfile,
+        AmbientTier.Mid => MidProfile ?? LightProfile,
         AmbientTier.Dark => DarkProfile,
-        _ => MidProfile
+        _ => MidProfile ?? LightProfile
     };
 }
 
@@ -195,7 +197,6 @@ public static partial class ProfileScanner
         foreach (var bucket in themeBuckets.Values)
         {
             if (bucket.LightProfile is not null &&
-                bucket.MidProfile is not null &&
                 bucket.DarkProfile is not null)
             {
                 var themeName = bucket.ThemeNameFromLight ?? bucket.ThemeNameFallback!;

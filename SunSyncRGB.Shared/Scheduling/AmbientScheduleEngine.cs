@@ -132,7 +132,8 @@ public static class AmbientScheduleEngine
         DateTimeOffset now,
         AppConfig config,
         AppState state,
-        TimeZoneInfo tz)
+        TimeZoneInfo tz,
+        bool hasMidTier = true)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(state);
@@ -145,6 +146,11 @@ public static class AmbientScheduleEngine
                 "Forced night",
                 SunPosition: null,
                 ActiveNightStart: null);
+        }
+
+        if (!hasMidTier)
+        {
+            return EvaluateTwoTierAuto(now, config, tz);
         }
 
         if (IsNightWindowActive(now, config, tz, out var nightStart))
@@ -173,6 +179,100 @@ public static class AmbientScheduleEngine
 
         return new AutoTierEvaluation(
             tier,
+            $"Sun elev={elevText} az={azText}",
+            sun,
+            ActiveNightStart: null);
+    }
+
+    private static AutoTierEvaluation EvaluateTwoTierAuto(
+        DateTimeOffset now,
+        AppConfig config,
+        TimeZoneInfo tz)
+    {
+        var localNow = TimeZoneInfo.ConvertTime(now, tz);
+        var today = DateOnly.FromDateTime(localNow.DateTime);
+        var lat = config.Location.Latitude;
+        var lon = config.Location.Longitude;
+        var todayMorning = TimeZoneHelper.ToLocalDateTimeOffset(today, config.Schedule.MorningResetTime, tz);
+
+        // Keep night active after midnight until MorningResetTime so summer early sunrises (e.g. ~04:15) do not wake the room early.
+        if (localNow < todayMorning)
+        {
+            var yesterdaySunset = NoaaSolarCalculator.GetSunsetLocal(today.AddDays(-1), lat, lon, tz);
+            if (yesterdaySunset.HasValue && localNow >= yesterdaySunset.Value)
+            {
+                var yesterdaySunsetText = yesterdaySunset.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+                return new AutoTierEvaluation(
+                    AmbientTier.Dark,
+                    $"After sunset >= {yesterdaySunsetText}",
+                    SunPosition: null,
+                    ActiveNightStart: yesterdaySunset.Value);
+            }
+
+            if (!yesterdaySunset.HasValue && IsNightWindowActive(now, config, tz, out var polarEarlyNightStart))
+            {
+                var nightStartText = polarEarlyNightStart.ToString("HH:mm", CultureInfo.InvariantCulture);
+                return new AutoTierEvaluation(
+                    AmbientTier.Dark,
+                    $"Night window >= {nightStartText}",
+                    SunPosition: null,
+                    ActiveNightStart: polarEarlyNightStart);
+            }
+        }
+
+        var todaySunrise = NoaaSolarCalculator.GetSunriseLocal(today, lat, lon, tz);
+        var todaySunset = NoaaSolarCalculator.GetSunsetLocal(today, lat, lon, tz);
+
+        if (todaySunrise.HasValue && todaySunset.HasValue && todaySunrise.Value < todaySunset.Value)
+        {
+            if (localNow >= todaySunset.Value)
+            {
+                var sunsetText = todaySunset.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+                return new AutoTierEvaluation(
+                    AmbientTier.Dark,
+                    $"After sunset >= {sunsetText}",
+                    SunPosition: null,
+                    ActiveNightStart: todaySunset.Value);
+            }
+
+            if (localNow < todaySunrise.Value)
+            {
+                var sunriseText = todaySunrise.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+                return new AutoTierEvaluation(
+                    AmbientTier.Dark,
+                    $"Before sunrise < {sunriseText}",
+                    SunPosition: null,
+                    ActiveNightStart: null);
+            }
+
+            var sunDay = NoaaSolarCalculator.GetSolarPosition(localNow, lat, lon);
+            var sunriseLabel = todaySunrise.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+            var sunsetLabel = todaySunset.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return new AutoTierEvaluation(
+                AmbientTier.Light,
+                $"Daylight {sunriseLabel}..{sunsetLabel}",
+                sunDay,
+                ActiveNightStart: null);
+        }
+
+        // Polar day / polar night fallback when sunrise or sunset does not occur on this calendar date.
+        if (IsNightWindowActive(now, config, tz, out var polarNightStart))
+        {
+            var polarNightText = polarNightStart.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return new AutoTierEvaluation(
+                AmbientTier.Dark,
+                $"Night window >= {polarNightText}",
+                SunPosition: null,
+                ActiveNightStart: polarNightStart);
+        }
+
+        var sun = NoaaSolarCalculator.GetSolarPosition(localNow, lat, lon);
+        var elevText = sun.ElevationDeg.ToString("F1", CultureInfo.InvariantCulture);
+        var azText = sun.AzimuthDeg.ToString("F1", CultureInfo.InvariantCulture);
+        var polarTier = sun.ElevationDeg >= -0.266 ? AmbientTier.Light : AmbientTier.Dark;
+
+        return new AutoTierEvaluation(
+            polarTier,
             $"Sun elev={elevText} az={azText}",
             sun,
             ActiveNightStart: null);
@@ -256,7 +356,7 @@ public static class AmbientScheduleEngine
         else if (state.Mode == OperatingMode.Auto)
         {
             warnings.Add(
-                $"No complete auto themes (*_light, *_mid, *_dark) found in '{config.OpenRgb.ProfilesDirectory}'; skipping OpenRGB packet.");
+                $"No auto themes (*_light + *_dark, optional *_mid) found in '{config.OpenRgb.ProfilesDirectory}'; skipping OpenRGB packet.");
         }
 
         // Final target resolution
@@ -273,13 +373,14 @@ public static class AmbientScheduleEngine
                 Warnings: warnings);
         }
 
-        var tierEval = EvaluateAutoTier(now, config, state, tz);
+        var hasMidTier = resolvedAutoTheme?.HasMidProfile ?? true;
+        var tierEval = EvaluateAutoTier(now, config, state, tz, hasMidTier);
         if (resolvedAutoTheme is null)
         {
             return new ScheduleEvaluationResult(
                 TargetProfile: null,
                 ActiveTier: tierEval.Tier,
-                Reason: $"{tierEval.ReasonDetail} -> (no complete auto theme)",
+                Reason: $"{tierEval.ReasonDetail} -> (no auto theme)",
                 StateMutated: stateMutated,
                 AutoReverted: autoReverted,
                 Warnings: warnings);
@@ -392,7 +493,7 @@ public static class AmbientScheduleEngine
         {
             return new CommandMutationResult(
                 false,
-                $"Auto theme '{themeName}' is not on the scanned themes whitelist (_light/_mid/_dark required).",
+                $"Auto theme '{themeName}' is not on the scanned themes whitelist (_light and _dark required).",
                 false,
                 false);
         }

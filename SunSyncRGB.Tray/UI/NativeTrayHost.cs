@@ -438,7 +438,7 @@ public sealed class NativeTrayHost : IDisposable
 
         if (status.AvailableAutoThemes.Count == 0)
         {
-            _ = Win32Native.AppendMenuW(hSub, Win32Native.MF_STRING | Win32Native.MF_GRAYED, UIntPtr.Zero, "(No complete themes)");
+            _ = Win32Native.AppendMenuW(hSub, Win32Native.MF_STRING | Win32Native.MF_GRAYED, UIntPtr.Zero, "(No auto themes)");
             return hSub;
         }
 

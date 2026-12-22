@@ -22,8 +22,8 @@
 
 ## Features
 
-- **Offline solar scheduling** — Switches lighting using calculated sun elevation, azimuth, and sunset time. No internet connection or API keys required.
-- **3-tier auto themes** — Cycles through `<Theme>_light`, `<Theme>_mid`, and `<Theme>_dark` automatically throughout the day and night.
+- **Offline solar scheduling** — Switches lighting using calculated sun position, sunrise, and sunset times. No internet connection or API keys required.
+- **Day & night auto themes** — Switches from `<Theme>_light` to `<Theme>_dark` automatically at sunset. Optionally add `<Theme>_mid` for a 3-stage schedule.
 - **Morning auto-revert** — Manual overrides and *Force night* reset back to `Auto` at your configured morning time (default `05:00`), even if the PC was off overnight.
 - **Native Windows 11 tray menu** — Opens on both **left-click** and **right-click**, with rounded corners and automatic light/dark mode.
 - **Reliable after sleep and restarts** — Starts right away after reboots, waits for your RGB controllers to initialize, and reapplies your profile twice after waking from sleep.
@@ -37,9 +37,9 @@
 
 | Icon | State | Description |
 |---|---|---|
-| `●` | **Auto · light** | Sun is inside `LightWindow` |
-| `◐` | **Auto · mid** | Default daytime / evening state |
-| `☾` | **Auto · dark** | Night schedule active |
+| `●` | **Auto · light** | Daytime profile (`LightWindow` when `_mid` is present) |
+| `◐` | **Auto · mid** | Intermediate daytime / evening state (3-profile themes) |
+| `☾` | **Auto · dark** | Night profile (from sunset, or `Night` schedule when `_mid` is present) |
 | `☾` + purple dot | **Force night** | Forced dark profile until morning |
 | `◉` (amber center) | **Manual** | Custom profile selected |
 | `○` | **Manual · OFF** | `OFF` profile active |
@@ -51,8 +51,9 @@
 2. **OpenRGB** with the **SDK Server** enabled on `127.0.0.1:6742`:
    - **From the OpenRGB GUI:** open the **SDK Server** tab, make sure the host is `127.0.0.1` and port is `6742`, then click **Start Server** (you can also enable *Start Server* automatically in OpenRGB's **Settings**).
    - **Or from the command line:** `--server --server-host 127.0.0.1 --server-port 6742`
-3. Saved OpenRGB profiles:
-   - **Auto themes:** a set of three files — `<Name>_light.orp`, `<Name>_mid.orp`, `<Name>_dark.orp` (`.json` also works).
+3. Saved OpenRGB profiles (`.orp` or `.json`):
+   - **Auto themes:** create `<Name>_light.orp` and `<Name>_dark.orp` — `_light` is used during the day and switches immediately to `_dark` at sunset.
+   - **Optional 3rd stage:** you can also add `<Name>_mid.orp` for a 3-stage theme (`_light` inside `LightWindow`, `_mid` during remaining daytime/evening, and `_dark` during the `Night` window).
    - **Optional:** `OFF.orp` is pinned at the top of the **Active profile** menu.
 
 ## Installation
@@ -107,9 +108,9 @@ Click **Open config** in the tray menu to edit `C:\ProgramData\SunSyncRGB\config
 }
 ```
 
-- **`Location`** — Set `Latitude` and `Longitude` to your location for accurate sunset times.
+- **`Location`** — Set `Latitude` and `Longitude` to your location for accurate sunrise and sunset times.
 - **`ExpectedControllerCount`** — Number of RGB devices OpenRGB detects on your PC. Set to `0` to skip waiting.
-- **`Night`** — Starts at whichever is later: `EarliestStartTime` or sunset + `SunsetOffsetMinutes`.
+- **`Night` & `LightWindow`** — Used for 3-stage themes that include `<Name>_mid` (`Night` starts at whichever is later: `EarliestStartTime` or sunset + `SunsetOffsetMinutes`). Standard 2-profile themes (`_light` + `_dark`) switch directly at sunset.
 - **Logs** — Written to `C:\ProgramData\SunSyncRGB\service.log`.
 
 ## Building from Source

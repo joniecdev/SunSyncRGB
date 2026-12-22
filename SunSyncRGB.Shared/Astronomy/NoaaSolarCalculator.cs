@@ -3,11 +3,11 @@ namespace SunSyncRGB.Shared.Astronomy;
 public readonly record struct SolarPosition(double ElevationDeg, double AzimuthDeg);
 
 /// <summary>
-/// Offline implementation of the NOAA ESRL Global Monitoring Laboratory Solar Position &amp; Sunset algorithm.
+/// Offline implementation of the NOAA ESRL Global Monitoring Laboratory Solar Position, Sunrise &amp; Sunset algorithm.
 /// </summary>
 public static class NoaaSolarCalculator
 {
-    // Standard apparent sunset zenith angle: 90 deg + 0.833 deg (atmospheric refraction 0.567 deg + solar semi-diameter 0.266 deg).
+    // Standard apparent sunrise/sunset zenith angle: 90 deg + 0.833 deg (atmospheric refraction 0.567 deg + solar semi-diameter 0.266 deg).
     private const double SunsetZenithDeg = 90.833;
 
     public static SolarPosition GetSolarPosition(DateTimeOffset localTime, double lat, double lon)
@@ -48,7 +48,13 @@ public static class NoaaSolarCalculator
         return new SolarPosition(apparentElevationDeg, azimuthDeg);
     }
 
-    public static DateTimeOffset? GetSunsetLocal(DateOnly date, double lat, double lon, TimeZoneInfo tz)
+    public static DateTimeOffset? GetSunriseLocal(DateOnly date, double lat, double lon, TimeZoneInfo tz) =>
+        GetSolarEventLocal(date, lat, lon, tz, isSunset: false);
+
+    public static DateTimeOffset? GetSunsetLocal(DateOnly date, double lat, double lon, TimeZoneInfo tz) =>
+        GetSolarEventLocal(date, lat, lon, tz, isSunset: true);
+
+    private static DateTimeOffset? GetSolarEventLocal(DateOnly date, double lat, double lon, TimeZoneInfo tz, bool isSunset)
     {
         ArgumentNullException.ThrowIfNull(tz);
         ValidateCoordinates(lat, lon);
@@ -58,26 +64,26 @@ public static class NoaaSolarCalculator
         // Pass 1: estimate using approximate solar noon for the given longitude.
         var approxNoonFraction = (720.0 - (4.0 * lon)) / 1440.0;
         var t0 = ((jdMidnightUtc + approxNoonFraction) - 2451545.0) / 36525.0;
-        var sunsetMinutesPass1 = TryComputeSunsetUtcMinutes(t0, lat, lon);
-        if (sunsetMinutesPass1 is null)
+        var eventMinutesPass1 = TryComputeSolarEventUtcMinutes(t0, lat, lon, isSunset);
+        if (eventMinutesPass1 is null)
         {
             return null;
         }
 
-        // Pass 2: refine solar declination & equation of time at the estimated sunset instant.
-        var t1 = ((jdMidnightUtc + (sunsetMinutesPass1.Value / 1440.0)) - 2451545.0) / 36525.0;
-        var sunsetMinutesRefined = TryComputeSunsetUtcMinutes(t1, lat, lon);
-        if (sunsetMinutesRefined is null)
+        // Pass 2: refine solar declination & equation of time at the estimated sunrise/sunset instant.
+        var t1 = ((jdMidnightUtc + (eventMinutesPass1.Value / 1440.0)) - 2451545.0) / 36525.0;
+        var eventMinutesRefined = TryComputeSolarEventUtcMinutes(t1, lat, lon, isSunset);
+        if (eventMinutesRefined is null)
         {
             return null;
         }
 
         var baseUtc = new DateTimeOffset(date.Year, date.Month, date.Day, 0, 0, 0, TimeSpan.Zero);
-        var sunsetUtc = baseUtc.AddMinutes(sunsetMinutesRefined.Value);
-        return TimeZoneInfo.ConvertTime(sunsetUtc, tz);
+        var eventUtc = baseUtc.AddMinutes(eventMinutesRefined.Value);
+        return TimeZoneInfo.ConvertTime(eventUtc, tz);
     }
 
-    private static double? TryComputeSunsetUtcMinutes(double julianCentury, double latDeg, double lonDeg)
+    private static double? TryComputeSolarEventUtcMinutes(double julianCentury, double latDeg, double lonDeg, bool isSunset)
     {
         var (declinationDeg, equationOfTimeMinutes) = ComputeSolarCoordinates(julianCentury);
 
@@ -99,7 +105,9 @@ public static class NoaaSolarCalculator
         }
 
         var hourAngleDeg = RadiansToDegrees(Math.Acos(cosHourAngle));
-        return 720.0 + (4.0 * (hourAngleDeg - lonDeg)) - equationOfTimeMinutes;
+        return isSunset
+            ? 720.0 + (4.0 * (hourAngleDeg - lonDeg)) - equationOfTimeMinutes
+            : 720.0 - (4.0 * (hourAngleDeg + lonDeg)) - equationOfTimeMinutes;
     }
 
     private static (double DeclinationDeg, double EquationOfTimeMinutes) ComputeSolarCoordinates(double t)

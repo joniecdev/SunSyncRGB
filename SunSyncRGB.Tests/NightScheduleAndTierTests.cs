@@ -108,4 +108,59 @@ public sealed class NightScheduleAndTierTests
         Assert.Equal(AmbientTier.Light, afternoonEval.ActiveTier);
         Assert.Equal("Abyss_light", afternoonEval.TargetProfile);
     }
+
+    [Fact]
+    public void TwoTierTheme_WithoutMid_UsesLightDuringDay_AndSwitchesImmediatelyToDarkAtSunset()
+    {
+        var tz = GetWarsawTimeZone();
+        var config = new AppConfig();
+        var state = new AppState { Mode = OperatingMode.Auto, AutoTheme = "Nord" };
+        var twoTierCatalog = ProfileScanner.ScanFilePaths(["Nord_light.orp", "Nord_dark.orp", "OFF.orp"]);
+
+        // 1. Winter (Dec 21: sunrise ~07:43 CET, sunset ~15:25 CET, EarliestStartTime = 22:00)
+        // Before sunrise (06:00 CET) -> Dark
+        var winterBeforeSunrise = new DateTimeOffset(2026, 12, 21, 6, 0, 0, TimeSpan.FromHours(1));
+        var winterPreDawnEval = AmbientScheduleEngine.Evaluate(winterBeforeSunrise, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Dark, winterPreDawnEval.ActiveTier);
+        Assert.Equal("Nord_dark", winterPreDawnEval.TargetProfile);
+
+        // Daytime morning (09:00 CET, outside LightWindow) -> Light (no Mid profile)
+        var winterMorning = new DateTimeOffset(2026, 12, 21, 9, 0, 0, TimeSpan.FromHours(1));
+        var winterDayEval = AmbientScheduleEngine.Evaluate(winterMorning, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Light, winterDayEval.ActiveTier);
+        Assert.Equal("Nord_light", winterDayEval.TargetProfile);
+
+        // Right after winter sunset (15:40 CET, long before 22:00) -> immediately Dark!
+        var winterAfterSunset = new DateTimeOffset(2026, 12, 21, 15, 40, 0, TimeSpan.FromHours(1));
+        var winterEveningEval = AmbientScheduleEngine.Evaluate(winterAfterSunset, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Dark, winterEveningEval.ActiveTier);
+        Assert.Equal("Nord_dark", winterEveningEval.TargetProfile);
+        Assert.Contains("After sunset", winterEveningEval.Reason);
+
+        // 2. Summer (Jun 21: sunrise ~04:14 CEST, MorningResetTime = 05:00, sunset ~21:00 CEST, Night = ~23:00)
+        // Early dawn before MorningResetTime (04:30 CEST) -> stays Dark until 05:00
+        var summerBeforeMorningReset = new DateTimeOffset(2026, 6, 21, 4, 30, 0, TimeSpan.FromHours(2));
+        var summerEarlyEval = AmbientScheduleEngine.Evaluate(summerBeforeMorningReset, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Dark, summerEarlyEval.ActiveTier);
+        Assert.Equal("Nord_dark", summerEarlyEval.TargetProfile);
+
+        // At MorningResetTime (05:00 CEST, sun already up) -> Light
+        var summerAtReset = new DateTimeOffset(2026, 6, 21, 5, 0, 0, TimeSpan.FromHours(2));
+        var summerResetEval = AmbientScheduleEngine.Evaluate(summerAtReset, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Light, summerResetEval.ActiveTier);
+        Assert.Equal("Nord_light", summerResetEval.TargetProfile);
+
+        // Right after summer sunset (21:15 CEST, without waiting +120m until ~23:00) -> immediately Dark!
+        var summerAfterSunset = new DateTimeOffset(2026, 6, 21, 21, 15, 0, TimeSpan.FromHours(2));
+        var summerEveningEval = AmbientScheduleEngine.Evaluate(summerAfterSunset, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Dark, summerEveningEval.ActiveTier);
+        Assert.Equal("Nord_dark", summerEveningEval.TargetProfile);
+
+        // Force night during midday on a 2-tier theme -> Dark
+        state.OverrideToNight = true;
+        var summerNoon = new DateTimeOffset(2026, 6, 21, 12, 0, 0, TimeSpan.FromHours(2));
+        var forcedEval = AmbientScheduleEngine.Evaluate(summerNoon, config, state, twoTierCatalog, tz);
+        Assert.Equal(AmbientTier.Dark, forcedEval.ActiveTier);
+        Assert.Equal("Nord_dark", forcedEval.TargetProfile);
+    }
 }

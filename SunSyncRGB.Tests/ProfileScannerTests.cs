@@ -7,15 +7,19 @@ namespace SunSyncRGB.Tests;
 public sealed class ProfileScannerTests
 {
     [Fact]
-    public void AcceptsOnlyCompleteThreeTierThemes_PinsOff_AndPreservesOriginalCase()
+    public void AcceptsTwoTierAndThreeTierThemes_RejectsMissingLightOrDark_PinsOff_AndPreservesOriginalCase()
     {
         var files = new[]
         {
             @"C:\profiles\Zebra_light.orp",
             @"C:\profiles\Zebra_mid.orp",
             @"C:\profiles\Zebra_dark.orp",
-            @"C:\profiles\Incomplete_light.orp",
-            @"C:\profiles\Incomplete_dark.orp",
+            @"C:\profiles\TwoTier_light.orp",
+            @"C:\profiles\TwoTier_dark.orp",
+            @"C:\profiles\MissingDark_light.orp",
+            @"C:\profiles\MissingDark_mid.orp",
+            @"C:\profiles\MissingLight_mid.orp",
+            @"C:\profiles\MissingLight_dark.orp",
             @"C:\profiles\OnlyMid_mid.json",
             @"C:\profiles\Abyss_Light.json",
             @"C:\profiles\Abyss_mid.orp",
@@ -28,14 +32,23 @@ public sealed class ProfileScannerTests
 
         var catalog = ProfileScanner.ScanFilePaths(files);
 
-        // Only Abyss and Zebra have all 3 tiers (_light, _mid, _dark)
-        Assert.Equal(["Abyss", "Zebra"], catalog.AutoThemeNames);
+        // Abyss (3-tier), TwoTier (2-tier _light + _dark), and Zebra (3-tier) are valid auto themes
+        Assert.Equal(["Abyss", "TwoTier", "Zebra"], catalog.AutoThemeNames);
 
-        // Preserves exact filename casing per tier for OpenRGB SDK
+        // 3-tier theme preserves exact filename casing per tier
         Assert.True(catalog.TryResolveTheme("abyss", out var abyss));
+        Assert.True(abyss.HasMidProfile);
         Assert.Equal("Abyss_Light", abyss.GetProfileForTier(AmbientTier.Light));
         Assert.Equal("Abyss_mid", abyss.GetProfileForTier(AmbientTier.Mid));
         Assert.Equal("Abyss_DARK", abyss.GetProfileForTier(AmbientTier.Dark));
+
+        // 2-tier theme (_light + _dark without _mid) has HasMidProfile == false and falls back Mid -> Light
+        Assert.True(catalog.TryResolveTheme("twotier", out var twoTier));
+        Assert.False(twoTier.HasMidProfile);
+        Assert.Null(twoTier.MidProfile);
+        Assert.Equal("TwoTier_light", twoTier.GetProfileForTier(AmbientTier.Light));
+        Assert.Equal("TwoTier_light", twoTier.GetProfileForTier(AmbientTier.Mid));
+        Assert.Equal("TwoTier_dark", twoTier.GetProfileForTier(AmbientTier.Dark));
 
         // OFF is pinned at index 0 with original casing ("off"), remaining profiles sorted A-Z, non-profile extensions ignored
         Assert.Equal("off", catalog.OffProfileName);
@@ -47,9 +60,13 @@ public sealed class ProfileScannerTests
                 "Abyss_Light",
                 "Abyss_mid",
                 "Cinema_dark",
-                "Incomplete_dark",
-                "Incomplete_light",
+                "MissingDark_light",
+                "MissingDark_mid",
+                "MissingLight_dark",
+                "MissingLight_mid",
                 "OnlyMid_mid",
+                "TwoTier_dark",
+                "TwoTier_light",
                 "Zebra_dark",
                 "Zebra_light",
                 "Zebra_mid"

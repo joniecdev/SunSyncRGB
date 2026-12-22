@@ -12,10 +12,15 @@ public sealed class NoaaSolarCalculatorTests
         TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
 
     [Fact]
-    public void WinterSolstice_Dec21_SunsetAndSolarPosition_AreAccurate()
+    public void WinterSolstice_Dec21_SunriseSunsetAndSolarPosition_AreAccurate()
     {
         var tz = GetWarsawTimeZone();
         var date = new DateOnly(2026, 12, 21);
+
+        var sunrise = NoaaSolarCalculator.GetSunriseLocal(date, TestLat, TestLon, tz);
+        Assert.NotNull(sunrise);
+        Assert.Equal(TimeSpan.FromHours(1), sunrise.Value.Offset);
+        Assert.InRange(sunrise.Value.TimeOfDay, new TimeSpan(7, 37, 0), new TimeSpan(7, 49, 0));
 
         var sunset = NoaaSolarCalculator.GetSunsetLocal(date, TestLat, TestLon, tz);
         Assert.NotNull(sunset);
@@ -41,10 +46,15 @@ public sealed class NoaaSolarCalculatorTests
     }
 
     [Fact]
-    public void SummerSolstice_Jun21_SunsetAndSolarPosition_AreAccurate()
+    public void SummerSolstice_Jun21_SunriseSunsetAndSolarPosition_AreAccurate()
     {
         var tz = GetWarsawTimeZone();
         var date = new DateOnly(2026, 6, 21);
+
+        var sunrise = NoaaSolarCalculator.GetSunriseLocal(date, TestLat, TestLon, tz);
+        Assert.NotNull(sunrise);
+        Assert.Equal(TimeSpan.FromHours(2), sunrise.Value.Offset);
+        Assert.InRange(sunrise.Value.TimeOfDay, new TimeSpan(4, 8, 0), new TimeSpan(4, 20, 0));
 
         var sunset = NoaaSolarCalculator.GetSunsetLocal(date, TestLat, TestLon, tz);
         Assert.NotNull(sunset);
@@ -76,10 +86,12 @@ public sealed class NoaaSolarCalculatorTests
     }
 
     [Fact]
-    public void PolarDayAndNight_ReturnNullSunset()
+    public void PolarDayAndNight_ReturnNullSunriseAndSunset()
     {
         var tz = TimeZoneInfo.Utc;
         // Longyearbyen, Svalbard (78.22N, 15.63E)
+        Assert.Null(NoaaSolarCalculator.GetSunriseLocal(new DateOnly(2026, 6, 21), 78.22, 15.63, tz));
+        Assert.Null(NoaaSolarCalculator.GetSunriseLocal(new DateOnly(2026, 12, 21), 78.22, 15.63, tz));
         Assert.Null(NoaaSolarCalculator.GetSunsetLocal(new DateOnly(2026, 6, 21), 78.22, 15.63, tz));
         Assert.Null(NoaaSolarCalculator.GetSunsetLocal(new DateOnly(2026, 12, 21), 78.22, 15.63, tz));
     }

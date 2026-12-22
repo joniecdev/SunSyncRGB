@@ -253,7 +253,7 @@ public sealed class AmbientCoordinator : IDisposable
         {
             _catalog = ScanProfilesWithWarning(_config.OpenRgb.ProfilesDirectory);
             _logger.LogInformation(
-                "Rescanned OpenRGB profiles directory: {ProfileCount} profile(s), {ThemeCount} complete auto theme(s).",
+                "Rescanned OpenRGB profiles directory: {ProfileCount} profile(s), {ThemeCount} auto theme(s).",
                 _catalog.AllProfiles.Count,
                 _catalog.AutoThemeNames.Count);
 
