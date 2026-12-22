@@ -18,7 +18,7 @@
 
 **SunSyncRGB** automatically switches your saved **OpenRGB** profiles based on sun position and time of day. It runs quietly in the background as a Windows service with a minimal system tray icon.
 
-*SunSyncRGB is an independent tool and is not affiliated with OpenRGB. It does not capture screen colors (no Ambilight).*
+*SunSyncRGB is an independent tool and is not affiliated with OpenRGB.*
 
 ## Features
 
