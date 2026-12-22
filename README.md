@@ -20,6 +20,10 @@
 
 *SunSyncRGB is an independent tool and is not affiliated with OpenRGB.*
 
+## Backstory
+
+I got tired of choosing between blinding LEDs at midnight and barely visible lighting at noon. Since I already use OpenRGB, I wanted a small, set-and-forget tool that switches profiles based on real sunrise and sunset times — all locally on my PC, no Home Assistant or smart-home stack required. Nothing I found fit the bill, so I built my own.
+
 ## Features
 
 - **Offline solar scheduling** — Switches lighting using calculated sun position, sunrise, and sunset times. No internet connection or API keys required.
