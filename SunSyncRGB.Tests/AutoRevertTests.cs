@@ -38,7 +38,7 @@ public sealed class AutoRevertTests
         Assert.Equal(OperatingMode.Manual, state.Mode);
         Assert.Equal("Cinema_dark", beforeReset.TargetProfile);
 
-        // At 05:00 same day -> reverts to Auto
+        // At 05:00 same day -> reverts to Auto (still before Dec 21 sunrise ~07:43, so Auto selects Dark)
         var at0500 = new DateTimeOffset(2026, 12, 21, 5, 0, 0, TimeSpan.FromHours(1));
         var atReset = AmbientScheduleEngine.Evaluate(at0500, config, state, catalog, tz);
         Assert.True(atReset.AutoReverted);
@@ -47,7 +47,7 @@ public sealed class AutoRevertTests
         Assert.Null(state.ManualProfile);
         Assert.False(state.OverrideToNight);
         Assert.Null(state.OverrideActivatedAt);
-        Assert.Equal("Abyss_mid", atReset.TargetProfile);
+        Assert.Equal("Abyss_dark", atReset.TargetProfile);
     }
 
     [Fact]
@@ -73,13 +73,17 @@ public sealed class AutoRevertTests
         Assert.False(preMorningEval.AutoReverted);
         Assert.True(state.OverrideToNight);
 
-        // At 05:00 next day -> reverts to Auto without override
+        // At 05:00 next day -> reverts to Auto without override (still Dark before sunrise ~07:43, then Mid at 08:00)
         var nextDay0500 = new DateTimeOffset(2026, 12, 22, 5, 0, 0, TimeSpan.FromHours(1));
         var morningEval = AmbientScheduleEngine.Evaluate(nextDay0500, config, state, catalog, tz);
         Assert.True(morningEval.AutoReverted);
         Assert.False(state.OverrideToNight);
         Assert.Null(state.OverrideActivatedAt);
-        Assert.Equal("Abyss_mid", morningEval.TargetProfile);
+        Assert.Equal("Abyss_dark", morningEval.TargetProfile);
+
+        var afterSunrise = new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.FromHours(1));
+        var postSunriseEval = AmbientScheduleEngine.Evaluate(afterSunrise, config, state, catalog, tz);
+        Assert.Equal("Abyss_mid", postSunriseEval.TargetProfile);
     }
 
     [Fact]

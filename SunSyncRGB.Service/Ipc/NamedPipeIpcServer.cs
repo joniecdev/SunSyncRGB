@@ -46,7 +46,7 @@ public sealed class NamedPipeIpcServer : IDisposable
             return;
         }
 
-        var jsonLine = JsonSerializer.Serialize(status, AppJson.LineOptions);
+        var jsonLine = JsonSerializer.Serialize(status, AppJson.LineContext.StatusDto);
         var tasks = new List<Task>(_subscribers.Count);
 
         foreach (var (id, subscriber) in _subscribers)
@@ -183,7 +183,7 @@ public sealed class NamedPipeIpcServer : IDisposable
         try
         {
             // Push immediate snapshot upon subscription so Tray updates right away.
-            var initialJson = JsonSerializer.Serialize(_currentStatusSnapshot(), AppJson.LineOptions);
+            var initialJson = JsonSerializer.Serialize(_currentStatusSnapshot(), AppJson.LineContext.StatusDto);
             var sent = await subscriber.TryWriteLineAsync(initialJson, stoppingToken).ConfigureAwait(false);
             if (!sent)
             {

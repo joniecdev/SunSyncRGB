@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using SunSyncRGB.Shared.Security;
 
 namespace SunSyncRGB.Shared.Configuration;
@@ -87,9 +88,14 @@ public sealed class AppConfig
             return (false, "Missing 'Schedule.Night' section.");
         }
 
-        if (Schedule.Night.SunsetOffsetMinutes is < -720 or > 720)
+        if (!NightScheduleConfig.IsValidEarliestStartTime(Schedule.Night.EarliestStartTime))
         {
-            return (false, $"Schedule.Night.SunsetOffsetMinutes must be between -720 and 720 (got {Schedule.Night.SunsetOffsetMinutes}).");
+            return (false, $"Schedule.Night.EarliestStartTime must be between 16:00 and 02:00 (got {Schedule.Night.EarliestStartTime:HH:mm}).");
+        }
+
+        if (Schedule.Night.SunsetOffsetMinutes is < -120 or > 360)
+        {
+            return (false, $"Schedule.Night.SunsetOffsetMinutes must be between -120 and 360 (got {Schedule.Night.SunsetOffsetMinutes}).");
         }
 
         if (Schedule.LightWindow is null)
@@ -100,9 +106,9 @@ public sealed class AppConfig
         var lw = Schedule.LightWindow;
         if (double.IsNaN(lw.MinElevationDeg) || double.IsNaN(lw.MaxElevationDeg) ||
             double.IsInfinity(lw.MinElevationDeg) || double.IsInfinity(lw.MaxElevationDeg) ||
-            lw.MinElevationDeg > lw.MaxElevationDeg)
+            lw.MinElevationDeg < -90.0 || lw.MaxElevationDeg > 90.0 || lw.MinElevationDeg > lw.MaxElevationDeg)
         {
-            return (false, "Schedule.LightWindow elevation bounds are invalid (MinElevationDeg must be <= MaxElevationDeg).");
+            return (false, "Schedule.LightWindow elevation bounds must satisfy -90 <= MinElevationDeg <= MaxElevationDeg <= 90.");
         }
 
         if (double.IsNaN(lw.MinAzimuthDeg) || double.IsNaN(lw.MaxAzimuthDeg) ||
@@ -137,7 +143,7 @@ public sealed class AppConfig
     public static AppConfig LoadFromFile(string configPath)
     {
         var json = ReadAllTextWithSharing(configPath);
-        var config = JsonSerializer.Deserialize<AppConfig>(json, AppJson.PrettyOptions)
+        var config = JsonSerializer.Deserialize(json, AppJson.PrettyContext.AppConfig)
             ?? throw new JsonException("Deserialized configuration was null.");
 
         var (isValid, error) = config.Validate();
@@ -168,7 +174,7 @@ public sealed class AppConfig
             throw new IOException($"Refusing to overwrite reparse-point configuration file '{configPath}'.");
         }
 
-        var json = JsonSerializer.Serialize(config, AppJson.PrettyOptions);
+        var json = JsonSerializer.Serialize(config, AppJson.PrettyContext.AppConfig);
         File.WriteAllText(configPath, json + Environment.NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
@@ -221,22 +227,57 @@ public sealed class LocationConfig
 
 public sealed class ScheduleConfig
 {
+    private TimeOnly _autoRevertTime = new(5, 0);
+    private bool _autoRevertTimeExplicitlySet;
+
     public int CheckIntervalSeconds { get; set; } = 30;
-    public TimeOnly MorningResetTime { get; set; } = new(5, 0);
+
+    public TimeOnly AutoRevertTime
+    {
+        get => _autoRevertTime;
+        set
+        {
+            _autoRevertTime = value;
+            _autoRevertTimeExplicitlySet = true;
+        }
+    }
+
+    /// <summary>
+    /// Legacy alias for configs upgraded from v1.0 / v1.1. Never written when saving new configs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TimeOnly? MorningResetTime
+    {
+        get => null;
+        set
+        {
+            if (value.HasValue && !_autoRevertTimeExplicitlySet)
+            {
+                _autoRevertTime = value.Value;
+            }
+        }
+    }
+
     public NightScheduleConfig Night { get; set; } = new();
     public LightWindowConfig LightWindow { get; set; } = new();
 }
 
 public sealed class NightScheduleConfig
 {
+    public static readonly TimeOnly EarliestAllowedStartTime = new(16, 0);
+    public static readonly TimeOnly LatestAllowedStartTime = new(2, 0);
+
     public TimeOnly EarliestStartTime { get; set; } = new(22, 0);
     public int SunsetOffsetMinutes { get; set; } = 120;
+
+    public static bool IsValidEarliestStartTime(TimeOnly time) =>
+        time >= EarliestAllowedStartTime || time <= LatestAllowedStartTime;
 }
 
 public sealed class LightWindowConfig
 {
     public double MinElevationDeg { get; set; } = 12.0;
     public double MaxElevationDeg { get; set; } = 90.0;
-    public double MinAzimuthDeg { get; set; } = 170.0;
-    public double MaxAzimuthDeg { get; set; } = 275.0;
+    public double MinAzimuthDeg { get; set; } = 0.0;
+    public double MaxAzimuthDeg { get; set; } = 360.0;
 }

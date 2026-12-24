@@ -218,6 +218,8 @@ public sealed class NativeTrayHost : IDisposable
         return Win32Native.DefWindowProcW(hWnd, msg, wParam, lParam);
     }
 
+    private int _serviceStopCheckRunning;
+
     private void OnBackgroundStatusEvent(StatusDto? status)
     {
         if (_disposed)
@@ -235,6 +237,28 @@ public sealed class NativeTrayHost : IDisposable
         if (hwnd != IntPtr.Zero)
         {
             _ = Win32Native.PostMessageW(hwnd, WM_STATUS_UPDATED, UIntPtr.Zero, IntPtr.Zero);
+        }
+
+        if (status is null && Interlocked.CompareExchange(ref _serviceStopCheckRunning, 1, 0) == 0)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (await ServiceControlHelper.IsServicePermanentlyStoppedAsync(_shutdownCts.Token).ConfigureAwait(false))
+                    {
+                        var targetHwnd = _hwnd;
+                        if (!_disposed && targetHwnd != IntPtr.Zero)
+                        {
+                            _ = Win32Native.PostMessageW(targetHwnd, Win32Native.WM_CLOSE, UIntPtr.Zero, IntPtr.Zero);
+                        }
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _serviceStopCheckRunning, 0);
+                }
+            });
         }
     }
 
@@ -335,6 +359,12 @@ public sealed class NativeTrayHost : IDisposable
 
             var isOnline = status is not null;
 
+            if (isOnline && !status!.OpenRgbConnected)
+            {
+                _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_STRING | Win32Native.MF_GRAYED, UIntPtr.Zero, "OpenRGB SDK: Not connected");
+                _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_SEPARATOR, UIntPtr.Zero, null);
+            }
+
             // 1. "Active profile" submenu
             if (isOnline)
             {
@@ -374,7 +404,7 @@ public sealed class NativeTrayHost : IDisposable
             _ = Win32Native.AppendMenuW(hRootMenu, forceNightFlags, (UIntPtr)forceNightId, "Force night");
 
             // 4. "Auto revert (HH:mm)" toggle
-            var resetTimeText = status?.MorningResetTime ?? ReadFallbackMorningResetTime();
+            var resetTimeText = status?.AutoRevertTime ?? ReadFallbackAutoRevertTime();
             var autoRevertFlags = Win32Native.MF_STRING
                 | (isOnline ? 0u : Win32Native.MF_GRAYED)
                 | (isOnline && status!.AutoRevertAtMorning ? Win32Native.MF_CHECKED : 0u);
@@ -391,6 +421,18 @@ public sealed class NativeTrayHost : IDisposable
 
             var openProfilesId = RegisterAction(OpenProfilesFolderSafely);
             _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_STRING, (UIntPtr)openProfilesId, "Open profiles folder");
+
+            // 6. Separator + Start with Windows + Quit
+            _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_SEPARATOR, UIntPtr.Zero, null);
+
+            var startWithWindows = ServiceControlHelper.IsStartWithWindowsEnabled();
+            var startWithWindowsFlags = Win32Native.MF_STRING
+                | (startWithWindows ? Win32Native.MF_CHECKED : 0u);
+            var startWithWindowsId = RegisterAction(() => ToggleStartWithWindows(!startWithWindows));
+            _ = Win32Native.AppendMenuW(hRootMenu, startWithWindowsFlags, (UIntPtr)startWithWindowsId, "Start with Windows");
+
+            var quitId = RegisterAction(QuitApplication);
+            _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_STRING, (UIntPtr)quitId, "Quit");
 
             // Required by MSDN TrackPopupMenuEx docs so clicking outside dismisses the popup cleanly.
             _ = Win32Native.SetForegroundWindow(_hwnd);
@@ -424,6 +466,26 @@ public sealed class NativeTrayHost : IDisposable
                 _ = Win32Native.SetThreadDpiAwarenessContext(prevDpiContext);
             }
         }
+    }
+
+    private static void ToggleStartWithWindows(bool enabled)
+    {
+        _ = Task.Run(() => _ = ServiceControlHelper.TrySetStartWithWindowsElevated(enabled));
+    }
+
+    private void QuitApplication()
+    {
+        _ = Task.Run(() =>
+        {
+            if (ServiceControlHelper.TryStopServiceElevated())
+            {
+                var targetHwnd = _hwnd;
+                if (!_disposed && targetHwnd != IntPtr.Zero)
+                {
+                    _ = Win32Native.PostMessageW(targetHwnd, Win32Native.WM_CLOSE, UIntPtr.Zero, IntPtr.Zero);
+                }
+            }
+        });
     }
 
     private IntPtr BuildActiveProfileSubmenu(StatusDto status, Func<Action, uint> registerAction)
@@ -690,7 +752,7 @@ public sealed class NativeTrayHost : IDisposable
 
     private static string EscapeMenuText(string text) => text.Replace("&", "&&", StringComparison.Ordinal);
 
-    private static string ReadFallbackMorningResetTime()
+    private static string ReadFallbackAutoRevertTime()
     {
         try
         {
@@ -702,7 +764,7 @@ public sealed class NativeTrayHost : IDisposable
             }
 
             var cfg = AppConfig.LoadFromFile(verifiedPath);
-            return cfg.Schedule.MorningResetTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return cfg.Schedule.AutoRevertTime.ToString("HH:mm", CultureInfo.InvariantCulture);
         }
         catch
         {

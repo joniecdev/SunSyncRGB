@@ -66,7 +66,7 @@ public static class IpcCommandStreamProcessor
                         false,
                         $"IPC request exceeds maximum allowed size of {maxRequestBytes} bytes.",
                         null);
-                    var errorJson = JsonSerializer.Serialize(tooLongResponse, AppJson.LineOptions);
+                    var errorJson = JsonSerializer.Serialize(tooLongResponse, AppJson.LineContext.IpcResponse);
                     await writer.WriteLineAsync(errorJson.AsMemory(), stoppingToken).ConfigureAwait(false);
                 }
                 catch
@@ -86,7 +86,7 @@ public static class IpcCommandStreamProcessor
             IpcResponse response;
             try
             {
-                var request = JsonSerializer.Deserialize<IpcRequest>(line, AppJson.LineOptions);
+                var request = JsonSerializer.Deserialize(line, AppJson.LineContext.IpcRequest);
                 if (request is null)
                 {
                     response = new IpcResponse(false, "Invalid empty IPC request.", null);
@@ -110,7 +110,7 @@ public static class IpcCommandStreamProcessor
                 response = new IpcResponse(false, "Internal IPC command processing error.", null);
             }
 
-            var responseJson = JsonSerializer.Serialize(response, AppJson.LineOptions);
+            var responseJson = JsonSerializer.Serialize(response, AppJson.LineContext.IpcResponse);
             await writer.WriteLineAsync(responseJson.AsMemory(), stoppingToken).ConfigureAwait(false);
         }
     }

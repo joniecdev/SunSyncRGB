@@ -77,7 +77,7 @@ public static class AtomicStateStore
                 return new AppState();
             }
 
-            var loaded = JsonSerializer.Deserialize<AppState>(stream, AppJson.PrettyOptions);
+            var loaded = JsonSerializer.Deserialize(stream, AppJson.PrettyContext.AppState);
             return loaded ?? new AppState();
         }
         catch (Exception ex)
@@ -109,7 +109,7 @@ public static class AtomicStateStore
 
         try
         {
-            var json = JsonSerializer.Serialize(state, AppJson.PrettyOptions) + Environment.NewLine;
+            var json = JsonSerializer.Serialize(state, AppJson.PrettyContext.AppState) + Environment.NewLine;
             var bytes = Utf8NoBom.GetBytes(json);
 
             using (var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 4096, FileOptions.WriteThrough))

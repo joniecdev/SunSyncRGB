@@ -793,7 +793,7 @@ public sealed class AmbientCoordinator : IDisposable
 
     private StatusDto BuildStatusDtoUnderLock()
     {
-        var resetTimeText = _config.Schedule.MorningResetTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var resetTimeText = _config.Schedule.AutoRevertTime.ToString("HH:mm", CultureInfo.InvariantCulture);
 
         return new StatusDto(
             Mode: _state.Mode,
@@ -805,7 +805,7 @@ public sealed class AmbientCoordinator : IDisposable
             AutoRevertAtMorning: _state.AutoRevertAtMorning,
             AvailableAutoThemes: _catalog.AutoThemeNames.ToArray(),
             AvailableAllProfiles: _catalog.AllProfiles.ToArray(),
-            MorningResetTime: resetTimeText,
+            AutoRevertTime: resetTimeText,
             OpenRgbConnected: _openRgbConnected,
             ConfigPath: _configPath,
             ProfilesDirectory: _config.OpenRgb.ProfilesDirectory);
@@ -830,7 +830,7 @@ public sealed class AmbientCoordinator : IDisposable
                string.Equals(a.ManualProfile, b.ManualProfile, StringComparison.Ordinal) &&
                a.OverrideToNight == b.OverrideToNight &&
                a.AutoRevertAtMorning == b.AutoRevertAtMorning &&
-               string.Equals(a.MorningResetTime, b.MorningResetTime, StringComparison.Ordinal) &&
+               string.Equals(a.AutoRevertTime, b.AutoRevertTime, StringComparison.Ordinal) &&
                a.OpenRgbConnected == b.OpenRgbConnected &&
                string.Equals(a.ConfigPath, b.ConfigPath, StringComparison.Ordinal) &&
                string.Equals(a.ProfilesDirectory, b.ProfilesDirectory, StringComparison.Ordinal) &&

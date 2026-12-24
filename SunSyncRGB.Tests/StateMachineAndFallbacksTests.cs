@@ -14,16 +14,16 @@ public sealed class StateMachineAndFallbacksTests
         TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
 
     [Fact]
-    public void SetAutoTheme_InManualMode_DoesNotExitManualMode()
+    public void SetAutoTheme_SwitchesToAutoMode_AndClearsManualAndForceNight()
     {
         var catalog = ProfileScanner.ScanFilePaths([
             "Abyss_light.orp", "Abyss_mid.orp", "Abyss_dark.orp",
-            "Nord_light.orp", "Nord_mid.orp", "Nord_dark.orp",
+            "Nord_light.orp", "Nord_dark.orp",
             "Cinema_dark.orp"
         ]);
 
         var activatedAt = new DateTimeOffset(2026, 12, 21, 19, 0, 0, TimeSpan.FromHours(1));
-        var state = new AppState
+        var manualState = new AppState
         {
             Mode = OperatingMode.Manual,
             AutoTheme = "Abyss",
@@ -31,15 +31,40 @@ public sealed class StateMachineAndFallbacksTests
             OverrideActivatedAt = activatedAt
         };
 
-        var mutation = AmbientScheduleEngine.ApplySetAutoTheme(state, catalog, "Nord");
+        var fromManual = AmbientScheduleEngine.ApplySetAutoTheme(manualState, catalog, "Nord");
 
-        Assert.True(mutation.Accepted);
-        Assert.True(mutation.StateMutated);
-        Assert.False(mutation.RequiresProfileReapply);
-        Assert.Equal(OperatingMode.Manual, state.Mode);
-        Assert.Equal("Cinema_dark", state.ManualProfile);
-        Assert.Equal("Nord", state.AutoTheme);
-        Assert.Equal(activatedAt, state.OverrideActivatedAt);
+        Assert.True(fromManual.Accepted);
+        Assert.True(fromManual.StateMutated);
+        Assert.True(fromManual.RequiresProfileReapply);
+        Assert.Equal(OperatingMode.Auto, manualState.Mode);
+        Assert.Null(manualState.ManualProfile);
+        Assert.False(manualState.OverrideToNight);
+        Assert.Null(manualState.OverrideActivatedAt);
+        Assert.Equal("Nord", manualState.AutoTheme);
+
+        // Switching from 2-tier Nord in Force night to 3-tier Abyss clears Force night so Abyss evaluates normally
+        var forcedNightState = new AppState
+        {
+            Mode = OperatingMode.Auto,
+            AutoTheme = "Nord",
+            OverrideToNight = true,
+            OverrideActivatedAt = activatedAt
+        };
+
+        var fromForcedNight = AmbientScheduleEngine.ApplySetAutoTheme(forcedNightState, catalog, "Abyss");
+
+        Assert.True(fromForcedNight.Accepted);
+        Assert.True(fromForcedNight.RequiresProfileReapply);
+        Assert.Equal(OperatingMode.Auto, forcedNightState.Mode);
+        Assert.False(forcedNightState.OverrideToNight);
+        Assert.Null(forcedNightState.OverrideActivatedAt);
+        Assert.Equal("Abyss", forcedNightState.AutoTheme);
+
+        // At 19:00 CET in winter (after sunset, before 22:00), 3-tier Abyss resolves cleanly to Abyss_mid
+        var tz = GetWarsawTimeZone();
+        var eveningEval = AmbientScheduleEngine.Evaluate(activatedAt, new AppConfig(), forcedNightState, catalog, tz);
+        Assert.Equal(AmbientTier.Mid, eveningEval.ActiveTier);
+        Assert.Equal("Abyss_mid", eveningEval.TargetProfile);
     }
 
     [Fact]
@@ -127,9 +152,10 @@ public sealed class StateMachineAndFallbacksTests
     }
 
     [Fact]
-    public void TooltipFormatter_MatchesSpecFormats_AndNeverExceeds63Chars()
+    public void TooltipFormatter_AndVisualState_MatchSpecFormats_AndHandleOpenRgbDisconnect()
     {
         Assert.Equal("SunSyncRGB · Service offline", TooltipFormatter.Format(null));
+        Assert.Equal(TrayVisualState.ServiceOffline, TrayIconRasterizer.ResolveVisualState(null));
 
         var baseDto = new StatusDto(
             Mode: OperatingMode.Auto,
@@ -141,14 +167,19 @@ public sealed class StateMachineAndFallbacksTests
             AutoRevertAtMorning: true,
             AvailableAutoThemes: ["Abyss"],
             AvailableAllProfiles: ["OFF", "Abyss_dark", "Abyss_light", "Abyss_mid"],
-            MorningResetTime: "05:00",
+            AutoRevertTime: "05:00",
             OpenRgbConnected: true,
             ConfigPath: @"C:\ProgramData\SunSyncRGB\config.json",
             ProfilesDirectory: @"C:\Program Files\OpenRGB\service_config\profiles");
 
         Assert.Equal("SunSyncRGB · Auto: Abyss (mid)", TooltipFormatter.Format(baseDto));
+        Assert.Equal(TrayVisualState.AutoMid, TrayIconRasterizer.ResolveVisualState(baseDto));
         Assert.Equal("SunSyncRGB · Auto: Abyss (dark, forced)", TooltipFormatter.Format(baseDto with { OverrideToNight = true, ActiveTier = "dark" }));
         Assert.Equal("SunSyncRGB · Manual: OFF", TooltipFormatter.Format(baseDto with { Mode = OperatingMode.Manual, ManualProfile = "OFF" }));
+
+        var disconnectedDto = baseDto with { OpenRgbConnected = false };
+        Assert.Equal("SunSyncRGB · OpenRGB SDK disconnected", TooltipFormatter.Format(disconnectedDto));
+        Assert.Equal(TrayVisualState.ServiceOffline, TrayIconRasterizer.ResolveVisualState(disconnectedDto));
 
         var veryLong = baseDto with
         {

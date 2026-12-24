@@ -28,12 +28,18 @@ public sealed record CommandMutationResult(
 
 public static class AmbientScheduleEngine
 {
+    private static readonly TimeOnly PolarNightFallbackEnd = new(6, 0);
+
     public static DateTimeOffset GetNightStart(DateOnly baseDate, AppConfig config, TimeZoneInfo tz)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(tz);
 
-        var earliest = TimeZoneHelper.ToLocalDateTimeOffset(baseDate, config.Schedule.Night.EarliestStartTime, tz);
+        // Post-midnight earliest start times (00:00..02:00) belong to the night following baseDate.
+        var earliestDate = config.Schedule.Night.EarliestStartTime < new TimeOnly(12, 0)
+            ? baseDate.AddDays(1)
+            : baseDate;
+        var earliest = TimeZoneHelper.ToLocalDateTimeOffset(earliestDate, config.Schedule.Night.EarliestStartTime, tz);
         var sunset = NoaaSolarCalculator.GetSunsetLocal(
             baseDate,
             config.Location.Latitude,
@@ -49,6 +55,18 @@ public static class AmbientScheduleEngine
         return sunsetPlusOffset > earliest ? sunsetPlusOffset : earliest;
     }
 
+    private static DateTimeOffset GetNightEnd(DateOnly nightBaseDate, AppConfig config, TimeZoneInfo tz)
+    {
+        var nextDay = nightBaseDate.AddDays(1);
+        var nextSunrise = NoaaSolarCalculator.GetSunriseLocal(
+            nextDay,
+            config.Location.Latitude,
+            config.Location.Longitude,
+            tz);
+
+        return nextSunrise ?? TimeZoneHelper.ToLocalDateTimeOffset(nextDay, PolarNightFallbackEnd, tz);
+    }
+
     public static bool IsNightWindowActive(
         DateTimeOffset now,
         AppConfig config,
@@ -60,40 +78,43 @@ public static class AmbientScheduleEngine
 
         var localNow = TimeZoneInfo.ConvertTime(now, tz);
         var today = DateOnly.FromDateTime(localNow.DateTime);
-        var todayMorning = TimeZoneHelper.ToLocalDateTimeOffset(today, config.Schedule.MorningResetTime, tz);
 
-        if (localNow < todayMorning)
+        // Evaluate half-open astronomical night intervals [NightStart(D), Sunrise(D + 1)) for yesterday and today.
+        var yesterday = today.AddDays(-1);
+        var yesterdayStart = GetNightStart(yesterday, config, tz);
+        var yesterdayEnd = GetNightEnd(yesterday, config, tz);
+        if (localNow >= yesterdayStart && localNow < yesterdayEnd)
         {
-            var yesterdayNightStart = GetNightStart(today.AddDays(-1), config, tz);
-            activeNightStart = yesterdayNightStart;
-            return localNow >= yesterdayNightStart && localNow < todayMorning;
+            activeNightStart = yesterdayStart;
+            return true;
         }
 
-        var todayNightStart = GetNightStart(today, config, tz);
-        activeNightStart = todayNightStart;
-        return localNow >= todayNightStart;
+        var todayStart = GetNightStart(today, config, tz);
+        var todayEnd = GetNightEnd(today, config, tz);
+        activeNightStart = todayStart;
+        return localNow >= todayStart && localNow < todayEnd;
     }
 
-    public static DateTimeOffset GetNextMorningReset(
+    public static DateTimeOffset GetNextAutoRevert(
         DateTimeOffset overrideActivatedAt,
-        TimeOnly morningResetTime,
+        TimeOnly autoRevertTime,
         TimeZoneInfo tz)
     {
         ArgumentNullException.ThrowIfNull(tz);
 
         var activatedLocal = TimeZoneInfo.ConvertTime(overrideActivatedAt, tz);
         var activatedDate = DateOnly.FromDateTime(activatedLocal.DateTime);
-        var candidate = TimeZoneHelper.ToLocalDateTimeOffset(activatedDate, morningResetTime, tz);
+        var candidate = TimeZoneHelper.ToLocalDateTimeOffset(activatedDate, autoRevertTime, tz);
 
         return candidate > activatedLocal
             ? candidate
-            : TimeZoneHelper.ToLocalDateTimeOffset(activatedDate.AddDays(1), morningResetTime, tz);
+            : TimeZoneHelper.ToLocalDateTimeOffset(activatedDate.AddDays(1), autoRevertTime, tz);
     }
 
     public static bool TryApplyAutoRevert(
         AppState state,
         DateTimeOffset now,
-        TimeOnly morningResetTime,
+        TimeOnly autoRevertTime,
         TimeZoneInfo tz,
         out bool stateInitializedTimestamp)
     {
@@ -115,7 +136,7 @@ public static class AmbientScheduleEngine
             return false;
         }
 
-        var nextReset = GetNextMorningReset(state.OverrideActivatedAt.Value, morningResetTime, tz);
+        var nextReset = GetNextAutoRevert(state.OverrideActivatedAt.Value, autoRevertTime, tz);
         if (now < nextReset)
         {
             return false;
@@ -193,32 +214,6 @@ public static class AmbientScheduleEngine
         var today = DateOnly.FromDateTime(localNow.DateTime);
         var lat = config.Location.Latitude;
         var lon = config.Location.Longitude;
-        var todayMorning = TimeZoneHelper.ToLocalDateTimeOffset(today, config.Schedule.MorningResetTime, tz);
-
-        // Keep night active after midnight until MorningResetTime so summer early sunrises (e.g. ~04:15) do not wake the room early.
-        if (localNow < todayMorning)
-        {
-            var yesterdaySunset = NoaaSolarCalculator.GetSunsetLocal(today.AddDays(-1), lat, lon, tz);
-            if (yesterdaySunset.HasValue && localNow >= yesterdaySunset.Value)
-            {
-                var yesterdaySunsetText = yesterdaySunset.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
-                return new AutoTierEvaluation(
-                    AmbientTier.Dark,
-                    $"After sunset >= {yesterdaySunsetText}",
-                    SunPosition: null,
-                    ActiveNightStart: yesterdaySunset.Value);
-            }
-
-            if (!yesterdaySunset.HasValue && IsNightWindowActive(now, config, tz, out var polarEarlyNightStart))
-            {
-                var nightStartText = polarEarlyNightStart.ToString("HH:mm", CultureInfo.InvariantCulture);
-                return new AutoTierEvaluation(
-                    AmbientTier.Dark,
-                    $"Night window >= {nightStartText}",
-                    SunPosition: null,
-                    ActiveNightStart: polarEarlyNightStart);
-            }
-        }
 
         var todaySunrise = NoaaSolarCalculator.GetSunriseLocal(today, lat, lon, tz);
         var todaySunset = NoaaSolarCalculator.GetSunsetLocal(today, lat, lon, tz);
@@ -255,17 +250,7 @@ public static class AmbientScheduleEngine
                 ActiveNightStart: null);
         }
 
-        // Polar day / polar night fallback when sunrise or sunset does not occur on this calendar date.
-        if (IsNightWindowActive(now, config, tz, out var polarNightStart))
-        {
-            var polarNightText = polarNightStart.ToString("HH:mm", CultureInfo.InvariantCulture);
-            return new AutoTierEvaluation(
-                AmbientTier.Dark,
-                $"Night window >= {polarNightText}",
-                SunPosition: null,
-                ActiveNightStart: polarNightStart);
-        }
-
+        // Polar day / polar night / mismatched timezone fallback: use direct solar elevation.
         var sun = NoaaSolarCalculator.GetSolarPosition(localNow, lat, lon);
         var elevText = sun.ElevationDeg.ToString("F1", CultureInfo.InvariantCulture);
         var azText = sun.AzimuthDeg.ToString("F1", CultureInfo.InvariantCulture);
@@ -297,7 +282,7 @@ public static class AmbientScheduleEngine
         var autoReverted = TryApplyAutoRevert(
             state,
             now,
-            config.Schedule.MorningResetTime,
+            config.Schedule.AutoRevertTime,
             tz,
             out var timestampInitialized);
 
@@ -390,7 +375,7 @@ public static class AmbientScheduleEngine
         string reasonPrefix;
         if (autoReverted)
         {
-            var resetText = config.Schedule.MorningResetTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+            var resetText = config.Schedule.AutoRevertTime.ToString("HH:mm", CultureInfo.InvariantCulture);
             reasonPrefix = $"AutoRevert at {resetText} ({tierEval.ReasonDetail})";
         }
         else if (!string.IsNullOrWhiteSpace(triggerSource))
@@ -498,15 +483,18 @@ public static class AmbientScheduleEngine
                 false);
         }
 
-        // CRITICAL: SetAutoTheme changes ONLY AutoTheme and NEVER switches Manual mode to Auto.
+        // Selecting an Auto theme activates clean Auto mode immediately (exiting Manual and clearing Force night).
         state.AutoTheme = exactTheme.Name;
-        var reapplyNow = state.Mode == OperatingMode.Auto;
+        state.Mode = OperatingMode.Auto;
+        state.ManualProfile = null;
+        state.OverrideToNight = false;
+        state.OverrideActivatedAt = null;
 
         return new CommandMutationResult(
             Accepted: true,
             Error: null,
             StateMutated: true,
-            RequiresProfileReapply: reapplyNow);
+            RequiresProfileReapply: true);
     }
 
     public static CommandMutationResult ApplySetOverrideToNight(

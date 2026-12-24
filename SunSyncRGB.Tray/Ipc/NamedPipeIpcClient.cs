@@ -32,7 +32,7 @@ public sealed class NamedPipeIpcClient
 
         try
         {
-            var requestJson = JsonSerializer.Serialize(request, AppJson.LineOptions);
+            var requestJson = JsonSerializer.Serialize(request, AppJson.LineContext.IpcRequest);
             if (Utf8NoBom.GetByteCount(requestJson) > IpcLimits.MaxRequestLineBytes)
             {
                 return null;
@@ -62,7 +62,7 @@ public sealed class NamedPipeIpcClient
                 return null;
             }
 
-            return JsonSerializer.Deserialize<IpcResponse>(lineResult.Line, AppJson.LineOptions);
+            return JsonSerializer.Deserialize(lineResult.Line, AppJson.LineContext.IpcResponse);
         }
         catch
         {
@@ -106,7 +106,7 @@ public sealed class NamedPipeIpcClient
                         continue;
                     }
 
-                    var status = JsonSerializer.Deserialize<StatusDto>(lineResult.Line, AppJson.LineOptions);
+                    var status = JsonSerializer.Deserialize(lineResult.Line, AppJson.LineContext.StatusDto);
                     if (status is not null)
                     {
                         receivedAnyFrame = true;

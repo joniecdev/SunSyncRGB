@@ -27,7 +27,7 @@ public static class TrayIconRasterizer
 
     public static TrayVisualState ResolveVisualState(StatusDto? status)
     {
-        if (status is null)
+        if (status is null || !status.OpenRgbConnected)
         {
             return TrayVisualState.ServiceOffline;
         }

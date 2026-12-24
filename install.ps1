@@ -30,14 +30,14 @@ $usePrebuilt = $SkipPublish.IsPresent
 
 if (-not $usePrebuilt) {
     if ((Test-Path $ServiceProj) -and (Test-Path $TrayProj) -and ($null -ne $dotnetCmd)) {
-        Write-Host "[1/5] Publishing Service and Tray (Release, win-x64, self-contained single-file)..." -ForegroundColor Cyan
+        Write-Host "[1/5] Publishing Service and Tray (Release, win-x64, self-contained trimmed single-file)..." -ForegroundColor Cyan
         & dotnet publish $ServiceProj -c Release -r win-x64 --self-contained true `
-            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=true -p:TrimMode=partial -p:IncludeNativeLibrariesForSelfExtract=true `
             -o $PrebuiltServiceDir
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for SunSyncRGB.Service." }
 
         & dotnet publish $TrayProj -c Release -r win-x64 --self-contained true `
-            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=true -p:TrimMode=partial -p:IncludeNativeLibrariesForSelfExtract=true `
             -o $PrebuiltTrayDir
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for SunSyncRGB.Tray." }
     }
@@ -92,7 +92,7 @@ if (-not [string]::IsNullOrWhiteSpace($ProfilesDir)) {
 
 Write-Host "[5/5] Registering tray autostart, Start Menu shortcut, and launching SunSyncRGB.Tray.exe..." -ForegroundColor Cyan
 $quotedTrayBin = "`"$TargetTrayExe`""
-Set-ItemProperty -Path $RunRegistryPath -Name $RunRegistryValueName -Value $quotedTrayBin -Type String
+Set-ItemProperty -Path $RunRegistryPath -Name $RunRegistryValueName -Value "$quotedTrayBin --autostart" -Type String
 
 $commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
 if (-not [string]::IsNullOrWhiteSpace($commonProgramsDir) -and (Test-Path -LiteralPath $commonProgramsDir)) {
