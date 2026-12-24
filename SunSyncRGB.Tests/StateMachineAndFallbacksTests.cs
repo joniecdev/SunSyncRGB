@@ -141,7 +141,7 @@ public sealed class StateMachineAndFallbacksTests
             AutoRevertAtMorning: true,
             AvailableAutoThemes: ["Abyss"],
             AvailableAllProfiles: ["OFF", "Abyss_dark", "Abyss_light", "Abyss_mid"],
-            MorningResetTime: "05:00",
+            AutoRevertTime: "05:00",
             OpenRgbConnected: true,
             ConfigPath: @"C:\ProgramData\SunSyncRGB\config.json",
             ProfilesDirectory: @"C:\Program Files\OpenRGB\service_config\profiles");

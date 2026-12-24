@@ -32,7 +32,7 @@ public sealed record StatusDto(
     bool AutoRevertAtMorning,
     IReadOnlyList<string> AvailableAutoThemes,
     IReadOnlyList<string> AvailableAllProfiles,
-    string MorningResetTime,
+    string AutoRevertTime,
     bool OpenRgbConnected,
     string ConfigPath,
     string ProfilesDirectory);

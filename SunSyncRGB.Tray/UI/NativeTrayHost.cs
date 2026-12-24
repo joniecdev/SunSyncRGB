@@ -374,7 +374,7 @@ public sealed class NativeTrayHost : IDisposable
             _ = Win32Native.AppendMenuW(hRootMenu, forceNightFlags, (UIntPtr)forceNightId, "Force night");
 
             // 4. "Auto revert (HH:mm)" toggle
-            var resetTimeText = status?.MorningResetTime ?? ReadFallbackMorningResetTime();
+            var resetTimeText = status?.AutoRevertTime ?? ReadFallbackAutoRevertTime();
             var autoRevertFlags = Win32Native.MF_STRING
                 | (isOnline ? 0u : Win32Native.MF_GRAYED)
                 | (isOnline && status!.AutoRevertAtMorning ? Win32Native.MF_CHECKED : 0u);
@@ -690,7 +690,7 @@ public sealed class NativeTrayHost : IDisposable
 
     private static string EscapeMenuText(string text) => text.Replace("&", "&&", StringComparison.Ordinal);
 
-    private static string ReadFallbackMorningResetTime()
+    private static string ReadFallbackAutoRevertTime()
     {
         try
         {
@@ -702,7 +702,7 @@ public sealed class NativeTrayHost : IDisposable
             }
 
             var cfg = AppConfig.LoadFromFile(verifiedPath);
-            return cfg.Schedule.MorningResetTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return cfg.Schedule.AutoRevertTime.ToString("HH:mm", CultureInfo.InvariantCulture);
         }
         catch
         {
