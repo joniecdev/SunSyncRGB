@@ -49,7 +49,7 @@ Type: filesandordirs; Name: "{app}\Service\*"
 Type: filesandordirs; Name: "{app}\Tray\*"
 
 [Registry]
-Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\Tray\{#AppExeTray}"" --autostart"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\Tray\{#AppExeTray}"" --autostart"; Flags: uninsdeletevalue; Check: ShouldInstallAutoStart
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
@@ -382,6 +382,11 @@ begin
   end;
 
   Result := Args;
+end;
+
+function ShouldInstallAutoStart(): Boolean;
+begin
+  Result := not ExistingConfigDetected;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
