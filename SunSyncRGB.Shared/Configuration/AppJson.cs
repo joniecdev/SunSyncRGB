@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SunSyncRGB.Shared.Ipc;
+using SunSyncRGB.Shared.State;
 
 namespace SunSyncRGB.Shared.Configuration;
 
@@ -44,11 +46,28 @@ public sealed class HhMmTimeOnlyJsonConverter : JsonConverter<TimeOnly>
     }
 }
 
+[JsonSourceGenerationOptions(
+    PropertyNameCaseInsensitive = true,
+    ReadCommentHandling = JsonCommentHandling.Skip,
+    AllowTrailingCommas = true,
+    UseStringEnumConverter = true,
+    Converters = [typeof(HhMmTimeOnlyJsonConverter)])]
+[JsonSerializable(typeof(AppConfig))]
+[JsonSerializable(typeof(AppState))]
+[JsonSerializable(typeof(IpcRequest))]
+[JsonSerializable(typeof(IpcResponse))]
+[JsonSerializable(typeof(StatusDto))]
+public sealed partial class AppJsonContext : JsonSerializerContext;
+
 public static class AppJson
 {
-    public static JsonSerializerOptions PrettyOptions { get; } = CreateOptions(writeIndented: true);
+    public static AppJsonContext PrettyContext { get; } = new(CreateOptions(writeIndented: true));
 
-    public static JsonSerializerOptions LineOptions { get; } = CreateOptions(writeIndented: false);
+    public static AppJsonContext LineContext { get; } = new(CreateOptions(writeIndented: false));
+
+    public static JsonSerializerOptions PrettyOptions => PrettyContext.Options;
+
+    public static JsonSerializerOptions LineOptions => LineContext.Options;
 
     private static JsonSerializerOptions CreateOptions(bool writeIndented)
     {
@@ -59,7 +78,9 @@ public static class AppJson
             ReadCommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true
         };
-        options.Converters.Add(new JsonStringEnumConverter());
+        options.Converters.Add(new JsonStringEnumConverter<OperatingMode>());
+        options.Converters.Add(new JsonStringEnumConverter<AmbientTier>());
+        options.Converters.Add(new JsonStringEnumConverter<IpcCommandType>());
         options.Converters.Add(new HhMmTimeOnlyJsonConverter());
         return options;
     }

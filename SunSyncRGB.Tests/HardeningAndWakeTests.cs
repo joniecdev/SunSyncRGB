@@ -105,11 +105,11 @@ public sealed class HardeningAndWakeTests
             };
 
             // 1. Valid request succeeds
-            var validJson = JsonSerializer.Serialize(new IpcRequest(IpcCommandType.GetStatus), AppJson.LineOptions);
+            var validJson = JsonSerializer.Serialize(new IpcRequest(IpcCommandType.GetStatus), AppJson.LineContext.IpcRequest);
             await writer.WriteLineAsync(validJson);
             var firstReply = await reader.ReadLineAsync();
             Assert.Equal(BoundedLineStatus.Line, firstReply.Status);
-            var parsedFirst = JsonSerializer.Deserialize<IpcResponse>(firstReply.Line!, AppJson.LineOptions);
+            var parsedFirst = JsonSerializer.Deserialize(firstReply.Line!, AppJson.LineContext.IpcResponse);
             Assert.NotNull(parsedFirst);
             Assert.True(parsedFirst!.Ok);
 
@@ -121,7 +121,7 @@ public sealed class HardeningAndWakeTests
 
             var secondReply = await reader.ReadLineAsync();
             Assert.Equal(BoundedLineStatus.Line, secondReply.Status);
-            var parsedSecond = JsonSerializer.Deserialize<IpcResponse>(secondReply.Line!, AppJson.LineOptions);
+            var parsedSecond = JsonSerializer.Deserialize(secondReply.Line!, AppJson.LineContext.IpcResponse);
             Assert.NotNull(parsedSecond);
             Assert.False(parsedSecond!.Ok);
             Assert.Contains("4096", parsedSecond.Error);

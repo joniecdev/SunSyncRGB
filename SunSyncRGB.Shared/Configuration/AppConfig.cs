@@ -137,7 +137,7 @@ public sealed class AppConfig
     public static AppConfig LoadFromFile(string configPath)
     {
         var json = ReadAllTextWithSharing(configPath);
-        var config = JsonSerializer.Deserialize<AppConfig>(json, AppJson.PrettyOptions)
+        var config = JsonSerializer.Deserialize(json, AppJson.PrettyContext.AppConfig)
             ?? throw new JsonException("Deserialized configuration was null.");
 
         var (isValid, error) = config.Validate();
@@ -168,7 +168,7 @@ public sealed class AppConfig
             throw new IOException($"Refusing to overwrite reparse-point configuration file '{configPath}'.");
         }
 
-        var json = JsonSerializer.Serialize(config, AppJson.PrettyOptions);
+        var json = JsonSerializer.Serialize(config, AppJson.PrettyContext.AppConfig);
         File.WriteAllText(configPath, json + Environment.NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
