@@ -251,8 +251,8 @@ internal static class ServiceControlHelper
 
         try
         {
-            // Brief confirmation delay so a rapid service restart or in-place upgrade does not close the tray prematurely.
-            await Task.Delay(TimeSpan.FromSeconds(2.5), cancellationToken).ConfigureAwait(false);
+            // Wait through the service's configured restart delay before treating it as permanently stopped.
+            await Task.Delay(TimeSpan.FromSeconds(6), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
