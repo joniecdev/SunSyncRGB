@@ -483,15 +483,18 @@ public static class AmbientScheduleEngine
                 false);
         }
 
-        // CRITICAL: SetAutoTheme changes ONLY AutoTheme and NEVER switches Manual mode to Auto.
+        // Selecting an Auto theme activates clean Auto mode immediately (exiting Manual and clearing Force night).
         state.AutoTheme = exactTheme.Name;
-        var reapplyNow = state.Mode == OperatingMode.Auto;
+        state.Mode = OperatingMode.Auto;
+        state.ManualProfile = null;
+        state.OverrideToNight = false;
+        state.OverrideActivatedAt = null;
 
         return new CommandMutationResult(
             Accepted: true,
             Error: null,
             StateMutated: true,
-            RequiresProfileReapply: reapplyNow);
+            RequiresProfileReapply: true);
     }
 
     public static CommandMutationResult ApplySetOverrideToNight(

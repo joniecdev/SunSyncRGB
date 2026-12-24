@@ -335,6 +335,12 @@ public sealed class NativeTrayHost : IDisposable
 
             var isOnline = status is not null;
 
+            if (isOnline && !status!.OpenRgbConnected)
+            {
+                _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_STRING | Win32Native.MF_GRAYED, UIntPtr.Zero, "OpenRGB SDK: Not connected");
+                _ = Win32Native.AppendMenuW(hRootMenu, Win32Native.MF_SEPARATOR, UIntPtr.Zero, null);
+            }
+
             // 1. "Active profile" submenu
             if (isOnline)
             {

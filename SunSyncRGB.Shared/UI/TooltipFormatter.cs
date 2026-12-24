@@ -14,6 +14,11 @@ public static class TooltipFormatter
             return TruncateToNotifyIconLimit("SunSyncRGB · Service offline");
         }
 
+        if (!status.OpenRgbConnected)
+        {
+            return TruncateToNotifyIconLimit("SunSyncRGB · OpenRGB SDK disconnected");
+        }
+
         string raw;
         if (status.Mode == OperatingMode.Manual)
         {
