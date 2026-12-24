@@ -8,6 +8,12 @@ param(
     [string]$InstallDir = "C:\Program Files\SunSyncRGB",
     [string]$DataDir = "C:\ProgramData\SunSyncRGB",
     [string]$ProfilesDir = "",
+    [string]$Latitude = "52.23",
+    [string]$Longitude = "21.01",
+    [string]$AutoRevertTime = "05:00",
+    [string]$NightEarliestStartTime = "22:00",
+    [string]$SunsetOffsetMinutes = "120",
+    [switch]$NoStart,
     [switch]$RemoveData
 )
 
@@ -188,6 +194,17 @@ if ($Action -eq "Install") {
     $EffectiveProfilesDir = Resolve-EffectiveProfilesDir -ConfigFilePath $ConfigPath -RequestedDir $ProfilesDir
 
     if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
+        $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+        $parsedLat = 52.23
+        $parsedLon = 21.01
+        $parsedOffset = 120
+        [void][double]::TryParse($Latitude, [System.Globalization.NumberStyles]::Float, $invariant, [ref]$parsedLat)
+        [void][double]::TryParse($Longitude, [System.Globalization.NumberStyles]::Float, $invariant, [ref]$parsedLon)
+        [void][int]::TryParse($SunsetOffsetMinutes, [System.Globalization.NumberStyles]::Integer, $invariant, [ref]$parsedOffset)
+
+        $effectiveAutoRevert = if ([string]::IsNullOrWhiteSpace($AutoRevertTime)) { "05:00" } else { $AutoRevertTime.Trim() }
+        $effectiveNightStart = if ([string]::IsNullOrWhiteSpace($NightEarliestStartTime)) { "22:00" } else { $NightEarliestStartTime.Trim() }
+
         $configObj = [ordered]@{
             OpenRgb = [ordered]@{
                 Host                         = "127.0.0.1"
@@ -199,21 +216,21 @@ if ($Action -eq "Install") {
                 ControllerWaitTimeoutSeconds = 30
             }
             Location = [ordered]@{
-                Latitude  = 52.23
-                Longitude = 21.01
+                Latitude  = $parsedLat
+                Longitude = $parsedLon
             }
             Schedule = [ordered]@{
                 CheckIntervalSeconds = 30
-                MorningResetTime     = "05:00"
+                AutoRevertTime       = $effectiveAutoRevert
                 Night = [ordered]@{
-                    EarliestStartTime   = "22:00"
-                    SunsetOffsetMinutes = 120
+                    EarliestStartTime   = $effectiveNightStart
+                    SunsetOffsetMinutes = $parsedOffset
                 }
                 LightWindow = [ordered]@{
                     MinElevationDeg = 12.0
                     MaxElevationDeg = 90.0
-                    MinAzimuthDeg   = 170.0
-                    MaxAzimuthDeg   = 275.0
+                    MinAzimuthDeg   = 0.0
+                    MaxAzimuthDeg   = 360.0
                 }
             }
         }
@@ -229,8 +246,13 @@ if ($Action -eq "Install") {
 
     Grant-MinimalAcls -TargetDataDir $DataDir -TargetProfilesDir $EffectiveProfilesDir
 
-    Start-Service -Name $ServiceName
-    Write-Host "Started service '$ServiceName' ($ServiceAccountName, Automatic)." -ForegroundColor Green
+    if (-not $NoStart.IsPresent) {
+        Start-Service -Name $ServiceName
+        Write-Host "Started service '$ServiceName' ($ServiceAccountName, Automatic)." -ForegroundColor Green
+    }
+    else {
+        Write-Host "Configured service '$ServiceName' ($ServiceAccountName, Automatic; start deferred via -NoStart)." -ForegroundColor Green
+    }
 }
 elseif ($Action -eq "Uninstall") {
     # Stop tray processes

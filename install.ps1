@@ -92,7 +92,7 @@ if (-not [string]::IsNullOrWhiteSpace($ProfilesDir)) {
 
 Write-Host "[5/5] Registering tray autostart, Start Menu shortcut, and launching SunSyncRGB.Tray.exe..." -ForegroundColor Cyan
 $quotedTrayBin = "`"$TargetTrayExe`""
-Set-ItemProperty -Path $RunRegistryPath -Name $RunRegistryValueName -Value $quotedTrayBin -Type String
+Set-ItemProperty -Path $RunRegistryPath -Name $RunRegistryValueName -Value "$quotedTrayBin --autostart" -Type String
 
 $commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
 if (-not [string]::IsNullOrWhiteSpace($commonProgramsDir) -and (Test-Path -LiteralPath $commonProgramsDir)) {
