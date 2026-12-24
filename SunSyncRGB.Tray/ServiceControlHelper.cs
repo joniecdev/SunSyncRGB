@@ -17,6 +17,8 @@ internal enum ServiceState
 
 internal static class ServiceControlHelper
 {
+    private const uint ServiceDemandStart = 3;
+
     public const string ServiceName = "SunSyncRGBService";
     public const string RunRegistrySubKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     public const string RunRegistryValueName = "SunSyncRGB";
@@ -173,34 +175,7 @@ internal static class ServiceControlHelper
     {
         try
         {
-            var scPath = GetScExePath();
-            var startMode = enabled ? "auto" : "demand";
-            using (var proc = Process.Start(new ProcessStartInfo
-            {
-                FileName = scPath,
-                Arguments = $"config {ServiceName} start= {startMode}",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }))
-            {
-                if (proc is null)
-                {
-                    return false;
-                }
-
-                proc.WaitForExit(10000);
-                if (!proc.HasExited || proc.ExitCode != 0)
-                {
-                    return false;
-                }
-            }
-
-            using var runKey = Registry.LocalMachine.OpenSubKey(RunRegistrySubKey, writable: true);
-            if (runKey is null)
-            {
-                return false;
-            }
-
+            var runValue = string.Empty;
             if (enabled)
             {
                 var exePath = Environment.ProcessPath;
@@ -209,15 +184,56 @@ internal static class ServiceControlHelper
                     return false;
                 }
 
-                var fullExePath = Path.GetFullPath(exePath);
-                runKey.SetValue(RunRegistryValueName, $"\"{fullExePath}\" --autostart", RegistryValueKind.String);
-            }
-            else
-            {
-                runKey.DeleteValue(RunRegistryValueName, throwOnMissingValue: false);
+                runValue = $"\"{Path.GetFullPath(exePath)}\" --autostart";
             }
 
-            return true;
+            using var runKey = Registry.LocalMachine.OpenSubKey(RunRegistrySubKey, writable: true);
+            if (runKey is null || !TryGetServiceStartType(out var previousStartType))
+            {
+                return false;
+            }
+
+            var previousValueExists = runKey.GetValueNames()
+                .Contains(RunRegistryValueName, StringComparer.OrdinalIgnoreCase);
+            var previousValue = previousValueExists
+                ? runKey.GetValue(RunRegistryValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames)
+                : null;
+            var previousValueKind = previousValueExists
+                ? runKey.GetValueKind(RunRegistryValueName)
+                : RegistryValueKind.String;
+            if (previousValueExists && previousValue is null)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (enabled)
+                {
+                    runKey.SetValue(RunRegistryValueName, runValue, RegistryValueKind.String);
+                }
+                else
+                {
+                    runKey.DeleteValue(RunRegistryValueName, throwOnMissingValue: false);
+                }
+            }
+            catch
+            {
+                RestoreRunRegistryValue(runKey, previousValueExists, previousValue, previousValueKind);
+                return false;
+            }
+
+            var requestedStartType = enabled
+                ? UI.Win32Native.SERVICE_AUTO_START
+                : ServiceDemandStart;
+            if (TryConfigureServiceStartType(requestedStartType))
+            {
+                return true;
+            }
+
+            _ = TryConfigureServiceStartType(previousStartType);
+            RestoreRunRegistryValue(runKey, previousValueExists, previousValue, previousValueKind);
+            return false;
         }
         catch
         {
@@ -294,6 +310,13 @@ internal static class ServiceControlHelper
 
     private static bool IsServiceAutoStart()
     {
+        return TryGetServiceStartType(out var startType) &&
+            startType == UI.Win32Native.SERVICE_AUTO_START;
+    }
+
+    private static bool TryGetServiceStartType(out uint startType)
+    {
+        startType = 0;
         var scManager = UI.Win32Native.OpenSCManagerW(null, null, UI.Win32Native.SC_MANAGER_CONNECT);
         if (scManager == IntPtr.Zero)
         {
@@ -324,9 +347,8 @@ internal static class ServiceControlHelper
                         return false;
                     }
 
-                    // QUERY_SERVICE_CONFIGW layout: offset 0 = dwServiceType (4B), offset 4 = dwStartType (4B).
-                    var startType = (uint)Marshal.ReadInt32(buffer, 4);
-                    return startType == UI.Win32Native.SERVICE_AUTO_START;
+                    startType = (uint)Marshal.ReadInt32(buffer, 4);
+                    return true;
                 }
                 finally
                 {
@@ -341,6 +363,73 @@ internal static class ServiceControlHelper
         finally
         {
             _ = UI.Win32Native.CloseServiceHandle(scManager);
+        }
+    }
+
+    private static bool TryConfigureServiceStartType(uint startType)
+    {
+        var startMode = startType switch
+        {
+            0 => "boot",
+            1 => "system",
+            UI.Win32Native.SERVICE_AUTO_START => "auto",
+            ServiceDemandStart => "demand",
+            4 => "disabled",
+            _ => null
+        };
+        if (startMode is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = GetScExePath(),
+                Arguments = $"config {ServiceName} start= {startMode}",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (proc is null)
+            {
+                return false;
+            }
+
+            if (!proc.WaitForExit(10000))
+            {
+                proc.Kill();
+                proc.WaitForExit();
+                return false;
+            }
+
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void RestoreRunRegistryValue(
+        RegistryKey runKey,
+        bool valueExists,
+        object? value,
+        RegistryValueKind valueKind)
+    {
+        try
+        {
+            if (valueExists && value is not null)
+            {
+                runKey.SetValue(RunRegistryValueName, value, valueKind);
+            }
+            else
+            {
+                runKey.DeleteValue(RunRegistryValueName, throwOnMissingValue: false);
+            }
+        }
+        catch
+        {
         }
     }
 
