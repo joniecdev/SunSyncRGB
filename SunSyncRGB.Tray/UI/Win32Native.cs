@@ -54,8 +54,40 @@ internal static class Win32Native
     public const uint LCS_sRGB = 0x73524742;
     public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
 
+    // MessageBox flags & return values
+    public const uint MB_OK = 0x00000000;
+    public const uint MB_YESNO = 0x00000004;
+    public const uint MB_ICONQUESTION = 0x00000020;
+    public const uint MB_ICONINFORMATION = 0x00000040;
+    public const uint MB_SETFOREGROUND = 0x00010000;
+    public const int IDYES = 6;
+
+    // Service Control Manager (SCM) access rights, states, and start types
+    public const uint SC_MANAGER_CONNECT = 0x0001;
+    public const uint SERVICE_QUERY_CONFIG = 0x0001;
+    public const uint SERVICE_QUERY_STATUS = 0x0004;
+    public const uint SERVICE_STOPPED = 0x00000001;
+    public const uint SERVICE_START_PENDING = 0x00000002;
+    public const uint SERVICE_STOP_PENDING = 0x00000003;
+    public const uint SERVICE_RUNNING = 0x00000004;
+    public const uint SERVICE_AUTO_START = 0x00000002;
+    public const int ERROR_SERVICE_DOES_NOT_EXIST = 1060;
+    public const int ERROR_CANCELLED = 1223;
+
     // uxtheme PreferredAppMode
     public const int PreferredAppModeAllowDark = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SERVICE_STATUS
+    {
+        public uint dwServiceType;
+        public uint dwCurrentState;
+        public uint dwControlsAccepted;
+        public uint dwWin32ExitCode;
+        public uint dwServiceSpecificExitCode;
+        public uint dwCheckPoint;
+        public uint dwWaitHint;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT
@@ -295,6 +327,28 @@ internal static class Win32Native
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int MessageBoxW(IntPtr hWnd, string lpText, string lpCaption, uint uType);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr OpenSCManagerW(string? lpMachineName, string? lpDatabaseName, uint dwDesiredAccess);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr OpenServiceW(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool QueryServiceStatus(IntPtr hService, out SERVICE_STATUS lpServiceStatus);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool QueryServiceConfigW(
+        IntPtr hService,
+        IntPtr lpServiceConfig,
+        uint cbBufSize,
+        out uint pcbBytesNeeded);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool CloseServiceHandle(IntPtr hSCObject);
 
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern IntPtr CreateDIBSection(
